@@ -95,7 +95,7 @@ export class ErrorBoundary extends Component<Props, State> {
               borderRadius: '999px',
               marginBottom: '12px'
             }}>
-              Sistema de Asistencia Universitario · AcadeQR
+              Sistema de Asistencia SENA · AcadeQR
             </span>
 
             <h1 style={{

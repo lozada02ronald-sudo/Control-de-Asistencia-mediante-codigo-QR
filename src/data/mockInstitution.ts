@@ -84,7 +84,7 @@ export const INITIAL_SESSIONS: ClassSession[] = [
     department: 'Sistemas Eléctricos',
     instructor: 'Ing. Ricardo Mendoza',
     room: 'Laboratorio de Potencia A-108',
-    campus: 'Politécnico Central',
+    campus: 'SENA Sede Central',
     startTime: '14:00',
     endTime: '18:00',
     dateLabel: 'Hoy',

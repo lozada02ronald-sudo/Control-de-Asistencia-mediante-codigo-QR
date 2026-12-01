@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
+  Camera,
   Eye,
   EyeOff,
   GraduationCap,
@@ -16,6 +17,11 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { ClassSession } from '../types/attendance';
+import {
+  getUserAvatar,
+  resizeImageToDataUrl,
+  saveUserAvatar,
+} from '../utils/profileStorage';
 
 export interface AuthUserSession {
   id: string;
@@ -27,6 +33,7 @@ export interface AuthUserSession {
   programId?: string;
   programName?: string;
   campus?: string;
+  avatarUrl?: string;
 }
 
 interface AuthPortalScreenProps {
@@ -36,10 +43,10 @@ interface AuthPortalScreenProps {
 }
 
 const COMPANIES = [
-  'POLITÉCNICO NACIONAL DE FORMACIÓN TÉCNICA',
-  'GRUPO INDUSTRIAL ANDINO S.A.S.',
-  'CENTRO TECNOLÓGICO DEL CARIBE',
-  'ACADEMIA DE INGENIERÍA METROPOLITANA',
+  'SERVICIO NACIONAL DE APRENDIZAJE — SENA',
+  'SENA · CENTRO DE SERVICIOS Y GESTIÓN EMPRESARIAL',
+  'SENA · CENTRO DE DISEÑO E INNOVACIÓN TECNOLÓGICA',
+  'SENA · CENTRO DE ELECTRICIDAD Y AUTOMATIZACIÓN INDUSTRIAL',
 ];
 
 const USERS_STORAGE_KEY = 'acadeqr_registered_users_v1';
@@ -204,6 +211,19 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   const [publicRole, setPublicRole] = useState<'APRENDIZ' | 'INSTRUCTOR'>('APRENDIZ');
   const [selectedProgramId, setSelectedProgramId] = useState<string>(sessions[0]?.id ?? '');
   const [companyName, setCompanyName] = useState(COMPANIES[0]);
+  const [avatarPreview, setAvatarPreview] = useState<string | undefined>(undefined);
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setError(null);
+      const dataUrl = await resizeImageToDataUrl(file);
+      setAvatarPreview(dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cargar la foto de perfil.');
+    }
+  };
 
   useEffect(() => {
     if (!selectedProgramId && sessions.length > 0) {
@@ -251,6 +271,8 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   };
 
   const completeLogin = (user: AuthUserSession) => {
+    const resolvedAvatar =
+      user.avatarUrl ?? getUserAvatar(user.email) ?? getUserAvatar(user.id);
     if (!isAdminPortal) {
       try {
         if (rememberEmail) localStorage.setItem(rememberedEmailKey, user.email);
@@ -259,7 +281,10 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         // The account can still sign in when browser storage is unavailable.
       }
     }
-    onAuthenticated(user);
+    onAuthenticated({
+      ...user,
+      avatarUrl: resolvedAvatar,
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -325,6 +350,9 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         }
 
         const passwordHash = await hashPasswordClient(password);
+        if (avatarPreview) {
+          saveUserAvatar(normalizedEmail, avatarPreview);
+        }
         const newAccount: StoredAccount = isAdminPortal
           ? {
               id: `adm-${Date.now().toString().slice(-5)}`,
@@ -332,6 +360,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               email: normalizedEmail,
               role: 'ADMIN',
               companyName,
+              avatarUrl: avatarPreview,
               passwordHash,
             }
           : {
@@ -344,6 +373,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               programId: chosenSession?.id,
               programName: chosenSession?.title,
               campus: chosenSession?.campus,
+              avatarUrl: avatarPreview,
               passwordHash,
             };
         saveAccounts([...accounts, newAccount]);
@@ -600,12 +630,12 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       <figure className="campus-auth-photo">
         <img
           src="/images/hero-classroom.webp"
-          alt="Auditorio y aula universitaria de clases para el registro de asistencia"
+          alt="Ambiente de formación SENA para el registro de asistencia"
         />
         <figcaption>
           <div className="campus-auth-photo-title">
             <GraduationCap size={22} aria-hidden="true" />
-            <span>AcadeQR · Universidad</span>
+            <span>AcadeQR · SENA</span>
           </div>
           <p className="campus-auth-photo-sub">
             Sistema de Gestión de Asistencia mediante Códigos QR. Optimización del tiempo docente,
@@ -753,7 +783,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                         required
                         value={recoverEmail}
                         onChange={(e) => setRecoverEmail(e.target.value)}
-                        placeholder="nombre@universidad.edu"
+                        placeholder="aprendiz@soy.sena.edu.co"
                         className="modern-input w-full pl-10 text-sm"
                       />
                     </div>
@@ -886,26 +916,57 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             )}
 
             {mode === 'register' && (
-              <div className="space-y-1.5">
-                <label htmlFor="auth-fullname" className="block text-sm font-semibold text-slate-300">
-                  {isAdminPortal ? 'Nombre del Administrador' : 'Nombre completo'}
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="auth-fullname"
-                    name="fullname"
-                    type="text"
-                    autoComplete="name"
-                    enterKeyHint="next"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder={isAdminPortal ? 'Ej. Dr. Hernando Caldas' : 'Ej. Laura Sofía Martínez'}
-                    className="modern-input w-full pl-10 text-sm"
-                  />
+              <>
+                <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="size-14 rounded-2xl bg-white border border-slate-300 overflow-hidden flex items-center justify-center shrink-0">
+                    {avatarPreview ? (
+                      <img
+                        src={avatarPreview}
+                        alt="Vista previa de foto de perfil"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Camera className="w-6 h-6 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <label
+                      htmlFor="auth-avatar"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Foto de perfil (para reconocimiento en carné y aula)
+                    </label>
+                    <input
+                      id="auth-avatar"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleAvatarFileChange}
+                      className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#39a900] file:text-white hover:file:bg-[#2d8700] cursor-pointer"
+                    />
+                  </div>
                 </div>
-              </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-fullname" className="block text-sm font-semibold text-slate-300">
+                    {isAdminPortal ? 'Nombre del Administrador' : 'Nombre completo'}
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="auth-fullname"
+                      name="fullname"
+                      type="text"
+                      autoComplete="name"
+                      enterKeyHint="next"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder={isAdminPortal ? 'Ej. Dr. Hernando Caldas' : 'Ej. Laura Sofía Martínez'}
+                      className="modern-input w-full pl-10 text-sm"
+                    />
+                  </div>
+                </div>
+              </>
             )}
 
             {!isAdminPortal && mode === 'register' && (
@@ -959,7 +1020,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                         className="modern-input w-full pl-10 text-xs font-medium"
                       >
                         {sessions.map((s) => (
-                          <option key={s.id} value={s.id} className="bg-slate-900">
+                          <option key={s.id} value={s.id}>
                             {s.cohortCode} · {s.title} — {s.campus} ({s.room})
                           </option>
                         ))}
@@ -986,7 +1047,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={isAdminPortal ? 'admin@empresa.edu' : 'nombre@universidad.edu'}
+                  placeholder={isAdminPortal ? 'admin@sena.edu.co' : 'aprendiz@soy.sena.edu.co'}
                   className="modern-input w-full pl-10 text-sm"
                 />
               </div>
@@ -1080,20 +1141,20 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 type="button"
                 onClick={() => handleQuickDemo('APRENDIZ')}
                 className="campus-demo-role-btn"
-                title="Ingresar como estudiante de prueba"
+                title="Ingresar como aprendiz de prueba"
               >
-                <GraduationCap className="size-4 text-[#2563EB]" />
-                <strong>Estudiante</strong>
+                <GraduationCap className="size-4 text-[#39a900]" />
+                <strong>Aprendiz</strong>
                 <span>Valeria Gómez</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickDemo('INSTRUCTOR')}
                 className="campus-demo-role-btn"
-                title="Ingresar como docente de prueba"
+                title="Ingresar como instructor de prueba"
               >
-                <User className="size-4 text-[#16A34A]" />
-                <strong>Docente</strong>
+                <User className="size-4 text-[#00324d]" />
+                <strong>Instructor</strong>
                 <span>Ing. Restrepo</span>
               </button>
               <button

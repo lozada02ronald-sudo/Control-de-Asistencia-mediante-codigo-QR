@@ -63,11 +63,11 @@ interface CampusVenue {
 }
 
 const DEFAULT_INSTRUCTORS: InstructorAccount[] = [
-  { id: 'inst-01', name: 'Ing. Mateo Restrepo', email: 'm.restrepo@politecnico.edu', department: 'Mecatrónica y Automatización', role: 'INSTRUCTOR', status: 'ACTIVO' },
-  { id: 'inst-02', name: 'Inst. Carolina Suárez', email: 'c.suarez@politecnico.edu', department: 'Fabricación Mecánica', role: 'INSTRUCTOR', status: 'ACTIVO' },
-  { id: 'inst-03', name: 'Ing. Ricardo Mendoza', email: 'r.mendoza@politecnico.edu', department: 'Sistemas Eléctricos', role: 'COORDINADOR', status: 'ACTIVO' },
-  { id: 'inst-04', name: 'Inst. Diana Marcela Pardo', email: 'd.pardo@politecnico.edu', department: 'Telecomunicaciones', role: 'INSTRUCTOR', status: 'ACTIVO' },
-  { id: 'inst-05', name: 'Dr. Hernando Caldas', email: 'h.caldas@politecnico.edu', department: 'Auditoría Académica y Control', role: 'SUPERADMIN', status: 'ACTIVO' },
+  { id: 'inst-01', name: 'Ing. Mateo Restrepo', email: 'm.restrepo@sena.edu.co', department: 'Mecatrónica y Automatización', role: 'INSTRUCTOR', status: 'ACTIVO' },
+  { id: 'inst-02', name: 'Inst. Carolina Suárez', email: 'c.suarez@sena.edu.co', department: 'Fabricación Mecánica', role: 'INSTRUCTOR', status: 'ACTIVO' },
+  { id: 'inst-03', name: 'Ing. Ricardo Mendoza', email: 'r.mendoza@sena.edu.co', department: 'Sistemas Eléctricos', role: 'COORDINADOR', status: 'ACTIVO' },
+  { id: 'inst-04', name: 'Inst. Diana Marcela Pardo', email: 'd.pardo@sena.edu.co', department: 'Telecomunicaciones', role: 'INSTRUCTOR', status: 'ACTIVO' },
+  { id: 'inst-05', name: 'Dr. Hernando Caldas', email: 'h.caldas@sena.edu.co', department: 'Auditoría Académica y Control', role: 'SUPERADMIN', status: 'ACTIVO' },
 ];
 
 const INSTRUCTORS_STORAGE_KEY = 'acadeqr_instructors_v1';
@@ -112,7 +112,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [venues] = useState<CampusVenue[]>([
     { id: 'ven-01', name: 'Laboratorio de Neumática y Robótica', campus: 'Sede Técnica Norte', roomCode: 'Taller B-204', geofenceRadius: 50, activeCohorts: 2 },
     { id: 'ven-02', name: 'Bahía de Mecanizado y Torno CNC', campus: 'Sede Técnica Norte', roomCode: 'Bahía CNC C-102', geofenceRadius: 40, activeCohorts: 1 },
-    { id: 'ven-03', name: 'Taller de Alta Tensión y Transformadores', campus: 'Politécnico Central', roomCode: 'Laboratorio A-108', geofenceRadius: 60, activeCohorts: 1 },
+    { id: 'ven-03', name: 'Taller de Alta Tensión y Transformadores', campus: 'SENA Sede Central', roomCode: 'Laboratorio A-108', geofenceRadius: 60, activeCohorts: 1 },
     { id: 'ven-04', name: 'Laboratorio de Fibra Óptica y Enlaces', campus: 'Sede Técnica Norte', roomCode: 'Telecom D-301', geofenceRadius: 50, activeCohorts: 1 },
   ]);
 
@@ -651,7 +651,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 max-w-sm">
-                    Validación satelital sobre las sedes de formación universitaria. Radio perimetral configurado en 50 metros.
+                    Validación geográfica sobre los centros y ambientes de formación SENA. Radio perimetral configurado en 50 metros.
                   </p>
                   <div className="flex items-center gap-3 font-mono text-[11px] text-[#2563EB] mt-1.5 font-semibold">
                     <span>LAT 6.2442° N</span>
@@ -1014,7 +1014,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 }}
                 aria-invalid={Boolean(staffErrors.email)}
                 aria-describedby={staffErrors.email ? 'err-staff-email' : undefined}
-                placeholder="l.gomez@politecnico.edu"
+                placeholder="l.gomez@sena.edu.co"
                 className="w-full h-9 px-3 rounded-lg bg-slate-900 border border-white/10 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50"
               />
               {staffErrors.email && (

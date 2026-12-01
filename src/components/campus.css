@@ -12,15 +12,15 @@
    ========================================================================== */
 
 .campus-public {
-  --campus-navy: #142b49;
-  --campus-navy-dark: #0d1e34;
-  --campus-blue: #2563eb;
-  --campus-blue-hover: #1d4ed8;
-  --campus-blue-light: #eff6ff;
+  --campus-navy: #00324d;
+  --campus-navy-dark: #002336;
+  --campus-blue: #39a900;
+  --campus-blue-hover: #2d8700;
+  --campus-blue-light: #eef9e8;
   --campus-gray: #f4f6f9;
   --campus-gray-border: #e2e8f0;
   --campus-muted: #4a5e77;
-  --campus-green: #16a34a;
+  --campus-green: #39a900;
   --campus-red: #dc2626;
 
   background: #ffffff;

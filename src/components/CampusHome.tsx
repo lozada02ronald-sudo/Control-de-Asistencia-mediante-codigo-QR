@@ -108,9 +108,17 @@ export function CampusHome({
           <div className="campus-nav-actions">
             {currentUser ? (
               <div className="campus-user-nav-chip">
-                <span className="campus-user-avatar">
-                  {((currentUser.name || 'US').trim() || 'US').slice(0, 2).toUpperCase()}
-                </span>
+                {currentUser.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name || 'Usuario'}
+                    className="campus-user-avatar object-cover"
+                  />
+                ) : (
+                  <span className="campus-user-avatar">
+                    {((currentUser.name || 'US').trim() || 'US').slice(0, 2).toUpperCase()}
+                  </span>
+                )}
                 <span className="campus-user-info">
                   <span className="campus-user-name">
                     {(currentUser.name || 'Usuario').trim().split(' ')[0] || 'Usuario'}
@@ -168,7 +176,7 @@ export function CampusHome({
                 <GraduationCap size={16} aria-hidden="true" />
                 ADSO · SENA
               </span>
-              <span>Sistema Universitario de Asistencia</span>
+              <span>Sistema SENA de Asistencia</span>
             </div>
 
             <h1>
@@ -176,9 +184,9 @@ export function CampusHome({
             </h1>
 
             <p className="campus-lead">
-              Una plataforma diseñada para facilitar el registro de asistencia universitaria
-              mediante códigos QR, optimizando el tiempo de los docentes y mejorando el control
-              académico de los estudiantes.
+              Una plataforma diseñada para facilitar el registro de asistencia en el SENA
+              mediante códigos QR, optimizando el tiempo de los instructores y mejorando el control
+              formativo de los aprendices.
             </p>
 
             <div className="campus-actions">
@@ -229,7 +237,7 @@ export function CampusHome({
           <figure className="campus-hero-photo">
             <img
               src="/images/mobile-scan.webp"
-              alt="Estudiantes universitarios en un salón de clases utilizando un dispositivo móvil para escanear un código QR de asistencia"
+              alt="Aprendices del SENA en un ambiente de formación utilizando un dispositivo móvil para escanear un código QR de asistencia"
               fetchPriority="high"
             />
             <figcaption>
@@ -284,7 +292,7 @@ export function CampusHome({
               <h2>La asistencia, desde el aula hasta el historial académico</h2>
               <p className="campus-section-sub">
                 Este proyecto surge en el programa formativo <strong>Análisis y Desarrollo de Software (ADSO) del SENA</strong>,
-                diseñado con base en las necesidades reales de instituciones universitarias para transformar el control
+                diseñado con base en las necesidades reales de los centros de formación SENA para transformar el control
                 de presencia en una experiencia ágil, confiable y moderna.
               </p>
             </div>
@@ -390,7 +398,7 @@ export function CampusHome({
             <div className="campus-benefits-visual">
               <img
                 src="/images/hero-classroom.webp"
-                alt="Auditorio universitario moderno con estudiantes y pantalla de proyección institucional"
+                alt="Ambiente de formación SENA moderno con aprendices y pantalla de proyección institucional"
                 loading="lazy"
               />
               <div className="campus-benefits-floating-card">
@@ -408,7 +416,7 @@ export function CampusHome({
               <span className="campus-kicker">Beneficios Clave</span>
               <h2>Más tiempo pedagógico, cero errores manuales</h2>
               <p className="campus-lead">
-                Una solución integral pensada para los tres pilares de la comunidad universitaria:
+                Una solución integral pensada para los tres pilares de la comunidad SENA:
               </p>
 
               <div className="campus-benefits-list">
@@ -417,7 +425,7 @@ export function CampusHome({
                     <Check size={18} />
                   </div>
                   <div>
-                    <h4>Para los Estudiantes</h4>
+                    <h4>Para los Aprendices</h4>
                     <p>Registro transparente en 3 segundos, acceso a su carnet digital QR y consulta en tiempo real de su porcentaje de asistencia.</p>
                   </div>
                 </div>
@@ -473,14 +481,14 @@ export function CampusHome({
                   <MapPin size={20} className="campus-contact-icon" />
                   <div>
                     <strong>Sede de Formación</strong>
-                    <p>Sede Principal Universitaria / Campus Tecnológico</p>
+                    <p>Centro de Formación SENA / Sede Principal</p>
                   </div>
                 </div>
                 <div className="campus-contact-card">
                   <Mail size={20} className="campus-contact-icon" />
                   <div>
                     <strong>Correo Institucional</strong>
-                    <p>contacto.adso@politecnico.edu.co</p>
+                    <p>contacto.adso@sena.edu.co</p>
                   </div>
                 </div>
               </div>

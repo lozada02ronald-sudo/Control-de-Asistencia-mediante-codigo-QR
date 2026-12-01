@@ -33,6 +33,8 @@ interface ScannerScreenProps {
   onSelectSession: (sessionId: string) => void;
   currentToken: string;
   previousToken: string;
+  initialToken?: string | null;
+  onConsumeInitialToken?: () => void;
   onVerifyCheckIn: (params: {
     sessionId: string;
     learnerId: string;
@@ -53,6 +55,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   onSelectSession,
   currentToken,
   previousToken,
+  initialToken,
+  onConsumeInitialToken,
   onVerifyCheckIn,
   onBackToProjector,
   onGoToRoster,
@@ -138,6 +142,31 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     },
     [distanceMeters, selectedLearnerId]
   );
+
+  useEffect(() => {
+    if (!initialToken || !selectedLearnerId) return;
+    setManualToken(initialToken);
+    const res = onVerifyCheckIn({
+      sessionId: activeSession.id,
+      learnerId: selectedLearnerId,
+      tokenInput: initialToken,
+      method: CheckInMethod.DYNAMIC_QR,
+      distanceMeters,
+      simulateLate,
+    });
+    setLastResult(res);
+    syncWithPythonBackend(res, initialToken, CheckInMethod.DYNAMIC_QR, activeSession);
+    onConsumeInitialToken?.();
+  }, [
+    initialToken,
+    selectedLearnerId,
+    activeSession,
+    distanceMeters,
+    simulateLate,
+    onVerifyCheckIn,
+    syncWithPythonBackend,
+    onConsumeInitialToken,
+  ]);
 
   const handleDecodedString = useCallback(
     (raw: string) => {

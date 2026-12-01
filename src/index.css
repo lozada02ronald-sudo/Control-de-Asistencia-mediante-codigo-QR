@@ -10,20 +10,20 @@
   --color-canvas-light: #ffffff;
   --color-espresso: #142b49;
 
-  /* Paleta Institucional Universitaria (SENA ADSO) */
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #2563eb;
-  --color-brand-600: #1d4ed8;
-  --color-brand-700: #1e40af;
+  /* Paleta Institucional SENA (Verde SENA #39A900 + Azul Oscuro #00324D) */
+  --color-brand-50: #f0fae8;
+  --color-brand-100: #dcf5c8;
+  --color-brand-200: #bce996;
+  --color-brand-300: #91d85a;
+  --color-brand-400: #62c122;
+  --color-brand-500: #39a900;
+  --color-brand-600: #2d8700;
+  --color-brand-700: #236900;
 
-  /* Azules oscuros y superficies */
-  --color-navy-800: #1a365d;
-  --color-navy-900: #142b49;
-  --color-navy-950: #0d1e34;
+  /* Oscuros institucionales y superficies */
+  --color-navy-800: #004466;
+  --color-navy-900: #00324d;
+  --color-navy-950: #002336;
 
   /* Slate limpio para textos y bordes */
   --color-slate-50: #f8fafc;

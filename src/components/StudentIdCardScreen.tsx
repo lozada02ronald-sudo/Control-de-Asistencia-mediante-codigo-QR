@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Building2,
+  Camera,
   CheckCircle2,
   Download,
   GraduationCap,
@@ -15,19 +16,44 @@ import type { ClassSession } from '../types/attendance';
 import type { AuthUserSession } from './AuthPortalScreen';
 import { getInitials } from '../data/mockInstitution';
 import { QrMatrix } from './QrMatrix';
+import {
+  getUserAvatar,
+  resizeImageToDataUrl,
+  saveUserAvatar,
+} from '../utils/profileStorage';
 
 interface StudentIdCardScreenProps {
   currentUser: AuthUserSession;
   sessions: ClassSession[];
   institutionName: string;
+  onUpdateAvatar?: (avatarUrl: string) => void;
 }
 
 export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
   currentUser,
   sessions,
   institutionName,
+  onUpdateAvatar,
 }) => {
   const [downloading, setDownloading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const activeAvatarUrl =
+    currentUser.avatarUrl ??
+    getUserAvatar(currentUser.email) ??
+    getUserAvatar(currentUser.id);
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setPhotoError(null);
+      const dataUrl = await resizeImageToDataUrl(file);
+      saveUserAvatar(currentUser.email || currentUser.id, dataUrl);
+      onUpdateAvatar?.(dataUrl);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'No se pudo actualizar la foto.');
+    }
+  };
 
   const enrolledSession = useMemo(() => {
     const userNameLower = (currentUser.name || '').trim().toLowerCase();
@@ -222,8 +248,32 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
             {/* Left: Student Info */}
             <div className="md:col-span-7 space-y-5">
               <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-2xl bg-brand-600 flex items-center justify-center text-slate-950 text-xl font-extrabold shadow-lg shrink-0">
-                  {getInitials(currentUser.name || 'Estudiante')}
+                <div className="relative group shrink-0">
+                  {activeAvatarUrl ? (
+                    <img
+                      src={activeAvatarUrl}
+                      alt={`Foto de perfil de ${currentUser.name || 'Estudiante'}`}
+                      className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-400/50 shadow-lg"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-2xl bg-brand-600 flex items-center justify-center text-slate-950 text-xl font-extrabold shadow-lg">
+                      {getInitials(currentUser.name || 'Estudiante')}
+                    </div>
+                  )}
+                  <label
+                    htmlFor="student-card-avatar-upload"
+                    title="Cambiar foto de perfil"
+                    className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-slate-900 border border-slate-600 hover:border-emerald-400 flex items-center justify-center text-slate-200 cursor-pointer shadow"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <input
+                      id="student-card-avatar-upload"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handlePhotoUpload}
+                      className="sr-only"
+                    />
+                  </label>
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
@@ -235,6 +285,9 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
                   <p className="text-xs font-mono-tabular text-cyan-300 font-semibold mt-0.5">
                     Documento: {documentId}
                   </p>
+                  {photoError && (
+                    <p className="text-[11px] text-rose-400 mt-1">{photoError}</p>
+                  )}
                 </div>
               </div>
 

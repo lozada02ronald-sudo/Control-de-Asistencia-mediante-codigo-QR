@@ -6,6 +6,12 @@ import {
   Learner,
   SessionStatus,
 } from '../types/attendance';
+import {
+  deleteCookie,
+  getCookie,
+  JWT_COOKIE_NAME,
+  setCookie,
+} from '../utils/profileStorage';
 
 export const JWT_STORAGE_KEY = 'acadeqr_jwt_token';
 
@@ -23,9 +29,9 @@ export class ApiError extends Error {
 
 export function getStoredJwtToken(): string | null {
   try {
-    return localStorage.getItem(JWT_STORAGE_KEY);
+    return localStorage.getItem(JWT_STORAGE_KEY) ?? getCookie(JWT_COOKIE_NAME);
   } catch {
-    return null;
+    return getCookie(JWT_COOKIE_NAME);
   }
 }
 
@@ -33,8 +39,10 @@ export function setStoredJwtToken(token: string | null): void {
   try {
     if (token) {
       localStorage.setItem(JWT_STORAGE_KEY, token);
+      setCookie(JWT_COOKIE_NAME, token, 86400);
     } else {
       localStorage.removeItem(JWT_STORAGE_KEY);
+      deleteCookie(JWT_COOKIE_NAME);
     }
   } catch {
     // Ignore storage errors in restricted contexts
