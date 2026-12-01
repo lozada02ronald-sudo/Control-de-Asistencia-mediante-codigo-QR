@@ -202,156 +202,159 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-white/[0.08]">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] font-bold uppercase tracking-wider">
-              <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              TELEMETRÍA EN VIVO
+      {/* Header Banner Vibrante SENA */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#002336] via-[#00324d] to-[#1b5e20] p-6 sm:p-8 text-white shadow-xl border border-emerald-400/20 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#39a900]/25 border border-[#91d85a]/45 text-[#dcf5c8] font-mono text-[11px] font-bold uppercase tracking-wider">
+              <span className="size-2 rounded-full bg-[#62c122]" />
+              CONTROL EN VIVO · SENA
             </span>
-            <span className="text-slate-500 font-mono text-[11px]">/</span>
-            <span className="text-slate-400 font-mono text-[11px] uppercase tracking-wider">
-              Aulas & Cohortes
+            <span className="text-emerald-200/80 font-mono text-xs uppercase tracking-wider">
+              Ambientes &amp; Fichas de Formación
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             Monitoreo de Sesiones Académicas
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Supervisión de cohortes en tiempo real, registro de presencia por código QR rotativo y calibración de geocerca.
+          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+            Supervisión de fichas en tiempo real, registro de presencia por código QR rotativo y validación perimetral por geocerca.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onResetDemoData && (
+        <div className="flex flex-wrap items-center gap-4 shrink-0">
+          {/* Anillo Circular de Asistencia Global */}
+          <div className="flex items-center gap-3 rounded-2xl bg-white/10 border border-white/15 px-4 py-2.5 backdrop-blur-sm">
+            <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="19" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="5" />
+              <circle
+                cx="24"
+                cy="24"
+                r="19"
+                fill="none"
+                stroke="#62c122"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 19}
+                strokeDashoffset={2 * Math.PI * 19 * (1 - Math.min(1, summary.rate / 100))}
+              />
+            </svg>
+            <div>
+              <div className="text-xl font-extrabold font-mono-tabular text-white leading-none">
+                {summary.rate}%
+              </div>
+              <div className="text-[11px] text-emerald-200 font-medium mt-0.5">
+                Asistencia global
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onResetDemoData && (
+              <button
+                type="button"
+                onClick={onResetDemoData}
+                className="h-10 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restablecer</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onResetDemoData}
-              className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              onClick={() => setIsModalOpen(true)}
+              className="h-10 px-4 rounded-xl bg-[#39a900] hover:bg-[#2d8700] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-lg shadow-black/25 transition-all hover:-translate-y-0.5 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Restablecer</span>
+              <Plus className="w-4 h-4" />
+              <span>Nueva Sesión</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="h-8 px-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 shadow-md shadow-emerald-950/40 transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nueva Sesión</span>
-          </button>
+          </div>
         </div>
       </div>
 
-      {/* Metrics Strip - High-Tech Telemetry HUD */}
+      {/* Tarjetas de Indicadores SENA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="cyber-panel cyber-bracket rounded-xl p-4 sm:p-5 relative overflow-hidden group">
-          <div className="flex items-center justify-between text-[11px] font-mono text-emerald-400 mb-2">
-            <span className="flex items-center gap-1.5 font-bold tracking-wider">
-              <span className="size-1.5 rounded-full bg-emerald-400 animate-ping-slow" />
-              MÉTRICA // 01
-            </span>
-            <span className="text-slate-400 text-[10px]">TASA GLOBAL</span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            <div className="text-3xl sm:text-4xl font-extrabold text-white font-mono-tabular tracking-tight">
-              {summary.rate}%
-            </div>
-            <span className="text-[10px] font-mono font-bold text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30">
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 border-t-4 border-t-[#39a900] shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between text-xs font-bold text-[#236900] mb-2">
+            <span>TASA DE ASISTENCIA</span>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-mono-tabular text-[11px]">
               {summary.verifiedTotal}/{summary.totalLearners}
             </span>
           </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-slate-400 pt-2.5 border-t border-white/[0.06]">
-            <span>Presencia confirmada</span>
-            <span className="font-mono text-[11px] text-slate-300">En Aula</span>
+          <div className="text-3xl sm:text-4xl font-extrabold text-[#00324d] font-mono-tabular tracking-tight">
+            {summary.rate}%
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-600 pt-2.5 border-t border-slate-100">
+            <span>Aprendices verificados</span>
+            <span className="font-semibold text-[#236900]">En ambiente</span>
           </div>
         </div>
 
-        <div className="cyber-panel cyber-bracket rounded-xl p-4 sm:p-5 relative overflow-hidden group">
-          <div className="flex items-center justify-between text-[11px] font-mono text-cyan-400 mb-2">
-            <span className="flex items-center gap-1.5 font-bold tracking-wider">
-              <span className="size-1.5 rounded-full bg-cyan-400" />
-              PUNTUALIDAD // 02
-            </span>
-            <span className="text-slate-400 text-[10px]">A TIEMPO</span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            <div className="text-3xl sm:text-4xl font-extrabold text-cyan-300 font-mono-tabular tracking-tight">
-              {summary.presentCount}
-            </div>
-            <span className="text-[10px] font-mono font-bold text-amber-400 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30">
-              {summary.lateCount} TARDANZAS
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 border-t-4 border-t-[#00324d] shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between text-xs font-bold text-[#00324d] mb-2">
+            <span>PUNTUALIDAD</span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-mono-tabular text-[11px]">
+              {summary.lateCount} tardanzas
             </span>
           </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-slate-400 pt-2.5 border-t border-white/[0.06]">
-            <span>Dentro de margen</span>
-            <span className="font-mono text-[11px] text-slate-300">Margen 10m</span>
+          <div className="text-3xl sm:text-4xl font-extrabold text-[#00324d] font-mono-tabular tracking-tight">
+            {summary.presentCount}
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-600 pt-2.5 border-t border-slate-100">
+            <span>Ingresos a tiempo</span>
+            <span className="font-semibold text-slate-700">Margen 15m</span>
           </div>
         </div>
 
-        <div className="cyber-panel cyber-bracket rounded-xl p-4 sm:p-5 relative overflow-hidden group">
-          <div className="flex items-center justify-between text-[11px] font-mono text-emerald-400 mb-2">
-            <span className="flex items-center gap-1.5 font-bold tracking-wider">
-              <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              EN VIVO // 03
-            </span>
-            <span className="text-slate-400 text-[10px]">SESIONES ACTIVAS</span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            <div className="text-3xl sm:text-4xl font-extrabold text-white font-mono-tabular tracking-tight">
-              {summary.liveCount}
-            </div>
-            <span className="text-[10px] font-mono font-bold text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30">
-              ROTANDO
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 border-t-4 border-t-emerald-600 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between text-xs font-bold text-emerald-700 mb-2">
+            <span>FICHAS EN VIVO</span>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px]">
+              QR ROTANDO
             </span>
           </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-slate-400 pt-2.5 border-t border-white/[0.06]">
-            <span>Generación de QR activa</span>
-            <span className="font-mono text-[11px] text-slate-300">TTL 20s</span>
+          <div className="text-3xl sm:text-4xl font-extrabold text-[#00324d] font-mono-tabular tracking-tight">
+            {summary.liveCount}
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-600 pt-2.5 border-t border-slate-100">
+            <span>Proyección activa</span>
+            <span className="font-mono text-[11px] text-slate-700">TTL 20s</span>
           </div>
         </div>
 
-        <div className="cyber-panel cyber-bracket rounded-xl p-4 sm:p-5 relative overflow-hidden group">
-          <div className="flex items-center justify-between text-[11px] font-mono text-indigo-400 mb-2">
-            <span className="flex items-center gap-1.5 font-bold tracking-wider">
-              <span className="size-1.5 rounded-full bg-indigo-400" />
-              PERÍMETRO // 04
-            </span>
-            <span className="text-slate-400 text-[10px]">GEOCERCA GPS</span>
-          </div>
-          <div className="flex items-baseline justify-between">
-            <div className="text-3xl sm:text-4xl font-extrabold text-indigo-300 font-mono-tabular tracking-tight">
-              50<span className="text-lg font-normal text-slate-400 ml-1">m</span>
-            </div>
-            <span className="text-[10px] font-mono font-bold text-indigo-300 px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30">
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 border-t-4 border-t-amber-500 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between text-xs font-bold text-amber-800 mb-2">
+            <span>GEOCERCA GPS</span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 font-mono text-[10px]">
               CALIBRADO
             </span>
           </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-slate-400 pt-2.5 border-t border-white/[0.06]">
-            <span>Radio perimetral seguro</span>
-            <span className="font-mono text-[11px] text-slate-300">Antifraude</span>
+          <div className="text-3xl sm:text-4xl font-extrabold text-[#00324d] font-mono-tabular tracking-tight">
+            50<span className="text-lg font-semibold text-slate-500 ml-1">m</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-600 pt-2.5 border-t border-slate-100">
+            <span>Perímetro de aula</span>
+            <span className="font-semibold text-slate-700">Antifraude</span>
           </div>
         </div>
       </div>
 
-      {/* Filter & Search Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-xl bg-[#080d18] border border-white/[0.07]">
+      {/* Barra de Búsqueda y Filtros SENA */}
+      <search className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
-            type="text"
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar cohorte, programa, aula o docente..."
+            placeholder="Buscar ficha, programa, ambiente o instructor..."
             aria-label="Buscar sesiones de clase"
-            className="w-full h-8 pl-9 pr-3 rounded-lg bg-slate-900/90 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50 font-mono"
+            className="w-full h-10 pl-10 pr-3 rounded-xl bg-slate-50 border border-slate-300 text-xs text-[#00324d] placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#236900] focus:bg-white"
           />
         </div>
 
-        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-white/10 overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto">
           {(
             [
               { key: 'ALL', label: 'Todas' },
@@ -366,17 +369,18 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                 key={tab.key}
                 type="button"
                 onClick={() => setStatusFilter(tab.key)}
-                className={`h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${active
-                    ? 'bg-slate-800 text-white font-semibold border border-white/15'
-                    : 'text-slate-400 hover:text-white'
-                  }`}
+                className={`h-8 px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#00324d] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#00324d]'
+                }`}
               >
                 {tab.label}
               </button>
             );
           })}
         </div>
-      </div>
+      </search>
 
       {/* Sessions Grid */}
       {filteredSessions.length === 0 ? (
@@ -412,17 +416,20 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             return (
               <article
                 key={session.id}
-                className="cyber-panel rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 border border-white/[0.08] hover:border-emerald-500/35 transition-all"
+                className="bg-white rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5 border border-slate-200 hover:border-[#39a900] shadow-sm hover:shadow-lg transition-all duration-200 hover:-translate-y-0.5 relative overflow-hidden"
               >
+                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#00324d] via-[#0b5d3b] to-[#39a900]" />
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-emerald-400 mb-1 flex items-center gap-2 font-mono">
-                        <span className="font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">{session.cohortCode}</span>
-                        <span>·</span>
-                        <span className="text-slate-400 truncate">{session.department}</span>
+                      <div className="text-xs font-semibold text-[#236900] mb-1.5 flex items-center gap-2">
+                        <span className="font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[#1f5c00]">
+                          {session.cohortCode}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-slate-600 truncate">{session.department}</span>
                       </div>
-                      <h2 className="text-lg sm:text-xl font-bold text-white leading-snug">
+                      <h2 className="text-lg sm:text-xl font-extrabold text-[#00324d] leading-snug">
                         {session.title}
                       </h2>
                     </div>
@@ -440,7 +447,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                                 : SessionStatus.LIVE
                             )
                           }
-                          className="text-[11px] font-mono text-slate-400 hover:text-white underline cursor-pointer"
+                          className="text-[11px] font-semibold text-slate-600 hover:text-[#00324d] underline cursor-pointer"
                         >
                           {session.status === SessionStatus.LIVE ? 'Finalizar sesión' : 'Activar en vivo'}
                         </button>
@@ -448,37 +455,39 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300 border-y border-white/[0.06] py-2.5 font-mono">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-700 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200/80">
                     <span className="inline-flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{session.room} ({session.geofenceRadiusMeters}m)</span>
+                      <MapPin className="w-3.5 h-3.5 text-[#236900]" />
+                      <span className="font-medium">{session.room} ({session.geofenceRadiusMeters}m)</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 font-mono-tabular">
-                      <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                      <Clock className="w-3.5 h-3.5 text-[#00324d]" />
                       <span>{session.startTime}–{session.endTime}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-slate-300">
-                      <Users className="w-3.5 h-3.5 text-indigo-400" />
+                    <span className="inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-emerald-700" />
                       <span>{session.instructor}</span>
                     </span>
                   </div>
 
-                  <div className="space-y-1.5 font-mono">
-                    <div className="flex items-center justify-between text-xs text-slate-300">
-                      <span className="text-[11px] text-slate-400 uppercase tracking-wider">Asistencia Verificada</span>
-                      <span className="font-mono-tabular font-bold text-emerald-400">
-                        {checkedIn}/{total} ({pct}%)
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                        Asistencia Verificada
+                      </span>
+                      <span className="font-mono-tabular font-bold text-[#236900]">
+                        {checkedIn}/{total} aprendices ({pct}%)
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-slate-900 border border-white/[0.05] overflow-hidden flex">
+                    <div className="h-2.5 w-full rounded-full bg-slate-100 border border-slate-200 overflow-hidden flex">
                       {total > 0 && (
                         <>
                           <div
-                            className="h-full bg-emerald-400 transition-all duration-300 shadow-[0_0_8px_#34d399]"
+                            className="h-full bg-gradient-to-r from-[#236900] to-[#39a900] transition-all duration-300"
                             style={{ width: `${(present / total) * 100}%` }}
                           />
                           <div
-                            className="h-full bg-amber-400 transition-all duration-300 shadow-[0_0_8px_#fbbf24]"
+                            className="h-full bg-amber-500 transition-all duration-300"
                             style={{ width: `${(late / total) * 100}%` }}
                           />
                         </>
@@ -492,27 +501,27 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectSessionForProjector(session.id)}
-                    className="flex-1 min-w-[130px] h-9 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-md shadow-emerald-950/50"
+                    className="flex-1 min-w-[140px] h-10 px-3.5 rounded-xl bg-gradient-to-r from-[#236900] to-[#39a900] hover:from-[#1b5200] hover:to-[#2d8700] text-white font-bold text-xs inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                   >
-                    <QrCode className="w-3.5 h-3.5 shrink-0" />
+                    <QrCode className="w-4 h-4 shrink-0" />
                     <span>{session.status === SessionStatus.LIVE ? 'Proyectar QR' : 'Abrir Proyector'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onSelectSessionForScanner(session.id)}
-                    className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#00324d] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <ScanLine className="w-3.5 h-3.5 text-cyan-400" />
+                    <ScanLine className="w-3.5 h-3.5 text-[#236900]" />
                     <span>Escanear</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onSelectSessionForRoster(session.id)}
-                    className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#00324d] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Users className="w-3.5 h-3.5" />
+                    <Users className="w-3.5 h-3.5 text-[#00324d]" />
                     <span>Listado</span>
                   </button>
                 </div>

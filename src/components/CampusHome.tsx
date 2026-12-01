@@ -29,6 +29,7 @@ const links = [
   ['inicio', 'Inicio'],
   ['sobre-el-sistema', 'Sobre el sistema'],
   ['como-funciona', 'Cómo funciona'],
+  ['sedes', 'Centros SENA'],
   ['beneficios', 'Beneficios'],
   ['contacto', 'Contacto'],
 ];
@@ -235,6 +236,10 @@ export function CampusHome({
           </div>
 
           <figure className="campus-hero-photo">
+            <div className="sena-hero-live-pill" aria-hidden="true">
+              <span className="sena-live-dot" />
+              <span>Ficha ADSO 2879654 · 29/30 en ambiente</span>
+            </div>
             <img
               src="/images/mobile-scan.webp"
               alt="Aprendices del SENA en un ambiente de formación utilizando un dispositivo móvil para escanear un código QR de asistencia"
@@ -245,8 +250,8 @@ export function CampusHome({
                 <ScanLine size={20} aria-hidden="true" />
               </span>
               <div>
-                <strong>Registro de Asistencia con Código QR</strong>
-                <p>Verificación inmediata en el aula de clase</p>
+                <strong>Registro de Asistencia con Código QR Dinámico</strong>
+                <p>Verificación inmediata con geocerca en ambientes SENA</p>
               </div>
             </figcaption>
           </figure>
@@ -386,6 +391,107 @@ export function CampusHome({
                 y actualiza el reporte institucional.
               </p>
               <div className="campus-step-tag">Sistema</div>
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================== */}
+        {/* 4B. RED DE CENTROS SENA Y EXPERIENCIA EN AULA                  */}
+        {/* ============================================================== */}
+        <section id="sedes" className="sena-centers-section">
+          <div className="campus-container">
+            <div className="campus-section-head">
+              <span className="campus-kicker">
+                <Building2 size={18} aria-hidden="true" /> Ecosistema Formativo
+              </span>
+              <h2>Diseñado para la realidad de los Centros de Formación SENA</h2>
+              <p className="campus-section-sub">
+                Adaptado a talleres industriales, laboratorios TIC y ambientes polivalentes con validación geográfica por sede.
+              </p>
+            </div>
+
+            <div className="sena-centers-grid">
+              <article className="sena-center-card">
+                <div>
+                  <span className="sena-center-badge">
+                    <QrCode size={14} aria-hidden="true" /> TIC &amp; Software
+                  </span>
+                  <h3 style={{ marginTop: '0.85rem', marginBottom: '0.45rem', fontSize: '1.15rem', fontWeight: 800 }}>
+                    Centro de Servicios y Gestión Empresarial
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: '#475569', lineHeight: 1.55 }}>
+                    Ambientes ADSO conectados con proyección de QR rotativo en pantallas de aula y carnés digitales con fotografía.
+                  </p>
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#00324d', display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
+                  <span>Geocerca: 40m</span>
+                  <span style={{ color: '#236900' }}>● 14 Fichas activas</span>
+                </div>
+              </article>
+
+              <article className="sena-center-card">
+                <div>
+                  <span className="sena-center-badge">
+                    <ShieldCheck size={14} aria-hidden="true" /> Industria 4.0
+                  </span>
+                  <h3 style={{ marginTop: '0.85rem', marginBottom: '0.45rem', fontSize: '1.15rem', fontWeight: 800 }}>
+                    Centro de Electricidad y Automatización
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: '#475569', lineHeight: 1.55 }}>
+                    Control de ingreso ágil en talleres de PLC, robótica y alta tensión sin interrumpir las prácticas de laboratorio.
+                  </p>
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#00324d', display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
+                  <span>Geocerca: 60m</span>
+                  <span style={{ color: '#236900' }}>● 19 Fichas activas</span>
+                </div>
+              </article>
+
+              <article className="sena-center-card">
+                <div>
+                  <span className="sena-center-badge">
+                    <Sparkles size={14} aria-hidden="true" /> Innovación
+                  </span>
+                  <h3 style={{ marginTop: '0.85rem', marginBottom: '0.45rem', fontSize: '1.15rem', fontWeight: 800 }}>
+                    Centro de Diseño e Innovación Tecnológica
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: '#475569', lineHeight: 1.55 }}>
+                    Reportes consolidados en CSV para seguimiento académico y prevención temprana de deserción por inasistencia.
+                  </p>
+                </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#00324d', display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
+                  <span>Geocerca: 50m</span>
+                  <span style={{ color: '#236900' }}>● 11 Fichas activas</span>
+                </div>
+              </article>
+            </div>
+
+            <div className="sena-testimonials-grid">
+              <blockquote className="sena-quote-card">
+                <p>
+                  “Pasamos de invertir casi quince minutos firmando hojas de asistencia a iniciar la práctica técnica en menos de medio minuto, con el reporte listo en CSV al cerrar la sesión.”
+                </p>
+                <footer className="sena-quote-author">
+                  <span className="sena-quote-avatar" aria-hidden="true">MR</span>
+                  <div>
+                    <strong style={{ display: 'block', fontSize: '0.9rem' }}>Ing. Mateo Restrepo</strong>
+                    <span style={{ fontSize: '0.78rem', color: '#bbf7d0' }}>Instructor Técnico · Área de Automatización y ADSO</span>
+                  </div>
+                </footer>
+              </blockquote>
+
+              <blockquote className="sena-quote-card">
+                <p>
+                  “Desde el celular escaneo el QR del televisor apenas entro al ambiente, veo mi historial de asistencias al día y llevo mi carné digital SENA con foto siempre disponible.”
+                </p>
+                <footer className="sena-quote-author">
+                  <span className="sena-quote-avatar" aria-hidden="true">VG</span>
+                  <div>
+                    <strong style={{ display: 'block', fontSize: '0.9rem' }}>Valeria Gómez Pardo</strong>
+                    <span style={{ fontSize: '0.78rem', color: '#bbf7d0' }}>Vocera de Ficha · Tecnología en Análisis y Desarrollo de Software</span>
+                  </div>
+                </footer>
+              </blockquote>
             </div>
           </div>
         </section>

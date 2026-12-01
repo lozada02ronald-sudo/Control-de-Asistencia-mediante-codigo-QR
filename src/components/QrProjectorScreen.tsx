@@ -286,11 +286,11 @@ export const QrProjectorScreen: React.FC<QrProjectorScreenProps> = ({
       {/* Main Two-Column Projector Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: QR Token Display Card */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-8 space-y-6">
-          <div className="flex flex-wrap items-start justify-between gap-3 pb-5 border-b border-slate-200">
+        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-3xl shadow-md overflow-hidden">
+          <div className="bg-gradient-to-r from-[#002336] via-[#00324d] to-[#236900] px-6 sm:px-8 py-5 text-white flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 mb-1">
-                <span className="font-mono-tabular font-bold text-blue-700">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-100 mb-1">
+                <span className="font-mono-tabular font-bold px-2 py-0.5 rounded bg-white/15 border border-white/20 text-white">
                   {activeSession.cohortCode}
                 </span>
                 <span aria-hidden="true">·</span>
@@ -298,7 +298,7 @@ export const QrProjectorScreen: React.FC<QrProjectorScreenProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>{activeSession.instructor}</span>
               </div>
-              <h2 className="text-xl font-bold text-[#142b49]">{activeSession.title}</h2>
+              <h2 className="text-xl font-extrabold text-white">{activeSession.title}</h2>
             </div>
 
             <div className="flex items-center gap-2.5">
@@ -308,7 +308,7 @@ export const QrProjectorScreen: React.FC<QrProjectorScreenProps> = ({
                 onClick={() => setIsFullscreen(true)}
                 title="Pantalla completa"
                 aria-label="Pantalla completa en aula"
-                className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -316,7 +316,7 @@ export const QrProjectorScreen: React.FC<QrProjectorScreenProps> = ({
           </div>
 
           {/* Center QR Display */}
-          <div className="flex flex-col items-center">
+          <div className="p-6 sm:p-8 flex flex-col items-center">
             {/* Format + Service Status */}
             <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-5">
               <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 p-1 text-xs font-semibold">

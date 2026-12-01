@@ -638,9 +638,17 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             <span>AcadeQR · SENA</span>
           </div>
           <p className="campus-auth-photo-sub">
-            Sistema de Gestión de Asistencia mediante Códigos QR. Optimización del tiempo docente,
-            control perimetral y trazabilidad académica. Proyecto formativo ADSO SENA.
+            Sistema Institucional de Asistencia mediante Códigos QR Dinámicos. Optimización del tiempo formativo,
+            geocerca de aula y carné digital con fotografía. Proyecto ADSO SENA.
           </p>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold text-white">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#91d85a]" /> JWT + Bcrypt
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold text-white">
+              <QrCode className="w-3.5 h-3.5 text-[#91d85a]" /> Carné Digital QR
+            </span>
+          </div>
         </figcaption>
       </figure>
 

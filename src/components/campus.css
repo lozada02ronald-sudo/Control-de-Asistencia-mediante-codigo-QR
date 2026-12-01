@@ -1139,3 +1139,243 @@
     display: inline;
   }
 }
+
+/* ==========================================================================
+   REDISEÑO CORPORATIVO VIBRANTE SENA + SCROLL-DRIVEN REVEALS
+   ========================================================================== */
+
+.campus-hero {
+  position: relative;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(57, 169, 0, 0.13) 0%, transparent 44%),
+    radial-gradient(circle at 88% 22%, rgba(0, 50, 77, 0.09) 0%, transparent 46%),
+    linear-gradient(180deg, #ffffff 0%, #f5faf2 100%);
+  border-bottom: 1px solid #d9ebd0;
+}
+
+.campus-hero::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #00324d 0%, #0b5d3b 45%, #39a900 100%);
+}
+
+.campus-button:not(.campus-button-outline) {
+  background: linear-gradient(135deg, #236900 0%, #39a900 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 24px -6px rgba(35, 105, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.campus-button:not(.campus-button-outline):hover {
+  background: linear-gradient(135deg, #1b5200 0%, #2d8700 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -6px rgba(35, 105, 0, 0.52);
+}
+
+.campus-hero-photo {
+  position: relative;
+}
+
+.sena-hero-live-pill {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(0, 35, 54, 0.9);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid rgba(145, 216, 90, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 35, 54, 0.32);
+  backdrop-filter: blur(8px);
+}
+
+.sena-live-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: #62c122;
+  box-shadow: 0 0 0 4px rgba(98, 193, 34, 0.28);
+}
+
+.campus-metrics-bar {
+  background: linear-gradient(135deg, #002336 0%, #00324d 52%, #0b4f35 100%) !important;
+  position: relative;
+  overflow: hidden;
+}
+
+.campus-metric-card {
+  position: relative;
+  padding: 1.5rem;
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  transition: transform 0.25s ease, border-color 0.25s ease;
+}
+
+.campus-metric-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(145, 216, 90, 0.55);
+}
+
+.campus-pillar-card,
+.campus-step-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+.campus-pillar-card::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(90deg, #00324d, #39a900);
+  opacity: 0.85;
+}
+
+.campus-pillar-card:hover,
+.campus-step-card:hover {
+  transform: translateY(-5px);
+  border-color: #91d85a;
+  box-shadow: 0 20px 38px -12px rgba(0, 50, 77, 0.14);
+}
+
+/* Red de Centros SENA y Testimonios */
+.sena-centers-section {
+  padding-block: 5rem;
+  background: linear-gradient(180deg, #f4f8f2 0%, #ffffff 100%);
+  border-top: 1px solid #e2ece0;
+  border-bottom: 1px solid #e2ece0;
+}
+
+.sena-centers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 2.5rem;
+}
+
+.sena-center-card {
+  background: #ffffff;
+  border: 1px solid #d8e4dc;
+  border-radius: 1.25rem;
+  padding: 1.6rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.15rem;
+  box-shadow: 0 8px 24px -8px rgba(0, 50, 77, 0.08);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.sena-center-card:hover {
+  transform: translateY(-4px);
+  border-color: #39a900;
+  box-shadow: 0 18px 34px -10px rgba(0, 50, 77, 0.14);
+}
+
+.sena-center-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1f5c00;
+  background: #eef9e8;
+  border: 1px solid #bce996;
+}
+
+.sena-testimonials-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+
+.sena-quote-card {
+  border-radius: 1.25rem;
+  padding: 1.6rem;
+  background: linear-gradient(135deg, #00324d 0%, #07473a 100%);
+  color: #ffffff;
+  box-shadow: 0 14px 30px -10px rgba(0, 50, 77, 0.25);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.sena-quote-card p {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: #ecfdf5;
+}
+
+.sena-quote-author {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sena-quote-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: #39a900;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .sena-centers-grid,
+  .sena-testimonials-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Animaciones nativas al hacer scroll (Progressive Enhancement respetando reduced-motion) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes sena-card-entry {
+      from {
+        opacity: 0.15;
+        transform: translateY(26px) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .campus-metric-card,
+    .campus-pillar-card,
+    .campus-step-card,
+    .sena-center-card,
+    .sena-quote-card {
+      animation: sena-card-entry auto ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+  }
+}

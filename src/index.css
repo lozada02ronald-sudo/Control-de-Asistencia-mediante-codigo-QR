@@ -71,14 +71,14 @@
   :root {
     color-scheme: light;
     background: #f4f6f9;
-    color: #142b49;
+    color: #00324d;
   }
 
   body {
     margin: 0;
     font-family: var(--font-sans);
     background-color: #f4f6f9;
-    color: #142b49;
+    color: #00324d;
     min-height: 100vh;
   }
 
@@ -91,13 +91,13 @@
   }
 
   :focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 3px solid #236900;
     outline-offset: 3px;
   }
 
   ::selection {
-    background: rgba(37, 99, 235, 0.2);
-    color: #142b49;
+    background: rgba(57, 169, 0, 0.2);
+    color: #00324d;
   }
 }
 
@@ -136,35 +136,36 @@
     padding-inline: 1rem;
     border-radius: 0.75rem;
     background: #ffffff;
-    border: 1px solid #cbd5e1;
-    color: #142b49;
+    border: 1px solid #64748b;
+    color: #00324d;
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .modern-input::placeholder {
-    color: #94a3b8;
+    color: #64748b;
   }
 
   .modern-input:focus {
-    outline: none;
-    border-color: #2563eb;
+    outline: 2px solid #236900;
+    outline-offset: 1px;
+    border-color: #236900;
     background: #ffffff;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    box-shadow: 0 0 0 3px rgba(57, 169, 0, 0.18);
   }
 
   select.modern-input {
     appearance: none;
     padding-right: 2.5rem;
     background-image:
-      linear-gradient(45deg, transparent 50%, #2563eb 50%),
-      linear-gradient(135deg, #2563eb 50%, transparent 50%);
+      linear-gradient(45deg, transparent 50%, #00324d 50%),
+      linear-gradient(135deg, #00324d 50%, transparent 50%);
     background-position: right 1.25rem center, right 0.95rem center;
     background-size: 0.3rem 0.3rem;
     background-repeat: no-repeat;
   }
 }
 
-/* Overrides para textos oscuros dentro de tarjetas en tema claro */
+/* Overrides de contraste accesible WCAG AA sobre superficies claras institucionales SENA */
 .cyber-panel h1,
 .cyber-panel h2,
 .cyber-panel h3,
@@ -174,32 +175,77 @@
 .glass-panel-elevated h1,
 .glass-panel-elevated h2,
 .glass-panel-elevated h3 {
-  color: #142b49 !important;
+  color: #00324d !important;
 }
 
-.cyber-panel .text-white,
-.glass-panel .text-white,
-.glass-panel-elevated .text-white {
-  color: #142b49 !important;
+.cyber-panel .text-white:not(.bg-brand-600 *):not(.bg-emerald-600 *):not(.bg-rose-600 *),
+.glass-panel .text-white:not(.bg-brand-600 *):not(.bg-emerald-600 *):not(.bg-rose-600 *),
+.glass-panel-elevated .text-white:not(.bg-brand-700 *):not(.bg-brand-600 *),
+.cyber-panel .text-slate-100,
+.glass-panel .text-slate-100,
+.glass-panel-elevated .text-slate-100,
+.cyber-panel .text-slate-200,
+.glass-panel .text-slate-200,
+.glass-panel-elevated .text-slate-200 {
+  color: #00324d !important;
+}
+
+.cyber-panel .bg-slate-900,
+.cyber-panel .bg-slate-900\/80,
+.cyber-panel .bg-slate-950,
+.glass-panel .bg-slate-900,
+.glass-panel .bg-slate-900\/80,
+.glass-panel .bg-slate-950,
+.glass-panel-elevated .bg-slate-900,
+.glass-panel-elevated .bg-slate-900\/80,
+.glass-panel-elevated .bg-slate-800 {
+  background-color: #f8fafc !important;
+  color: #00324d !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* Botones primarios SENA con contraste >= 6.4:1 */
+.bg-brand-600.text-slate-950,
+.bg-brand-500.text-slate-950 {
+  background-color: #236900 !important;
+  color: #ffffff !important;
+}
+
+.bg-brand-600.text-slate-950:hover,
+.bg-brand-500.text-slate-950:hover {
+  background-color: #1a5000 !important;
 }
 
 .cyber-panel .text-slate-400,
 .glass-panel .text-slate-400,
 .glass-panel-elevated .text-slate-400 {
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 .cyber-panel .text-slate-300,
 .glass-panel .text-slate-300,
 .glass-panel-elevated .text-slate-300 {
-  color: #334155 !important;
+  color: #1e293b !important;
 }
 
 .cyber-panel .border-white\/\[0\.06\],
 .cyber-panel .border-white\/\[0\.08\],
 .cyber-panel .border-white\/10,
-.glass-panel .border-white\/10 {
-  border-color: #e2e8f0 !important;
+.glass-panel .border-white\/10,
+.glass-panel .border-slate-800,
+.glass-panel-elevated .border-slate-800,
+.cyber-panel .border-slate-800 {
+  border-color: #cbd5e1 !important;
+}
+
+@media (forced-colors: active) {
+  .glass-panel,
+  .glass-panel-elevated,
+  .cyber-panel,
+  .modern-input,
+  dialog:modal {
+    border: 2px solid CanvasText !important;
+  }
 }
 
 /* Animaciones suaves */
@@ -215,7 +261,26 @@
 }
 
 .animate-fade-in {
-  animation: fade-in-up 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fade-in-up 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes scan-beam {
+  0%, 100% {
+    transform: translateY(8px);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(242px);
+    opacity: 1;
+  }
+}
+
+.animate-scan-beam {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: scan-beam 2.6s ease-in-out infinite;
+  }
 }
 
 dialog:modal {

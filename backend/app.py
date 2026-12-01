@@ -16,6 +16,7 @@ import datetime
 import io
 import os
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 import bcrypt
@@ -25,9 +26,13 @@ import pymysql.cursors
 import qrcode
 from fastapi import Depends, FastAPI, HTTPException, Query, Security, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, EmailStr, Field
+
+from sqlite_fallback import get_sqlite_connection
 
 # ==========================================================
 # Configuración y Variables de Entorno
@@ -81,9 +86,11 @@ security = HTTPBearer(auto_error=False)
 
 
 # ==========================================================
-# Manejo de Conexión a MySQL
+# Manejo de Conexión a Base de Datos (MySQL XAMPP + Respaldo SQLite)
 # ==========================================================
 def get_db_connection():
+    if os.getenv("FORCE_SQLITE", "").lower() in ("1", "true", "yes"):
+        return get_sqlite_connection()
     try:
         return pymysql.connect(
             host=DB_HOST,
@@ -94,12 +101,11 @@ def get_db_connection():
             cursorclass=pymysql.cursors.DictCursor,
             autocommit=True,
             charset="utf8mb4",
+            connect_timeout=2,
         )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"No se pudo conectar a la base de datos MySQL en XAMPP ({DB_HOST}:{DB_PORT}): {str(exc)}",
-        )
+    except Exception:
+        # Respaldo transparente en disco (SQLite) cuando XAMPP MySQL no está iniciado
+        return get_sqlite_connection()
 
 
 # ==========================================================
@@ -262,28 +268,34 @@ class AttendanceRegisterDirectRequest(BaseModel):
 # ==========================================================
 # 1. Endpoints de Diagnóstico y Salud
 # ==========================================================
-@app.get("/api/health", tags=["Autenticación"], summary="Verificar estado del API y MySQL")
+@app.get("/api/health", tags=["Autenticación"], summary="Verificar estado del API y Base de Datos")
 def health_check():
-    """Devuelve el estado operativo del motor Python y la conexión activa a MySQL en XAMPP."""
+    """Devuelve el estado operativo del motor Python y la conexión activa (MySQL XAMPP o SQLite local)."""
     db_status = "desconectado"
+    db_driver = "MySQL 8 / MariaDB (XAMPP)"
     table_counts = {}
     try:
         conn = get_db_connection()
+        is_sqlite = getattr(conn, "is_sqlite_fallback", False)
         with conn.cursor() as cur:
             cur.execute("SELECT 1")
             for tbl in ["usuarios", "sesiones", "codigos_qr", "asistencias"]:
                 cur.execute(f"SELECT COUNT(*) as c FROM `{tbl}`")
                 table_counts[tbl] = cur.fetchone()["c"]
         conn.close()
-        db_status = "conectado_mysql_xampp"
+        if is_sqlite:
+            db_status = "conectado_sqlite_local"
+            db_driver = "SQLite 3 Persistente (Respaldo Local SENA)"
+        else:
+            db_status = "conectado_mysql_xampp"
     except Exception as e:
         db_status = f"error: {str(e)}"
 
     return {
         "status": "online",
-        "engine": "Python 3 + FastAPI + PyMySQL + Bcrypt + JWT",
+        "engine": "Python 3 + FastAPI + JWT + Bcrypt",
         "database": {
-            "driver": "MySQL 8 / MariaDB (XAMPP)",
+            "driver": db_driver,
             "host": f"{DB_HOST}:{DB_PORT}",
             "name": DB_NAME,
             "status": db_status,
@@ -1086,6 +1098,25 @@ def get_session_attendance_summary(sesion_id: str, current_user: dict = Depends(
             }
     finally:
         conn.close()
+
+
+# ==========================================================
+# Despliegue Integrado SPA (Sirve ../dist en Producción)
+# ==========================================================
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "dist"
+if (FRONTEND_DIST / "index.html").exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa_frontend(full_path: str):
+        if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+            raise HTTPException(status_code=404, detail="Ruta no encontrada")
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        if full_path and candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST.resolve())):
+            return FileResponse(str(candidate))
+        return FileResponse(str(FRONTEND_DIST / "index.html"))
 
 
 # ==========================================================

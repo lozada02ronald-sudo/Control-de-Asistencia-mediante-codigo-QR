@@ -185,14 +185,14 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-emerald-400 uppercase tracking-wider mb-1">
-            Identificación Institucional Digital
+          <p className="text-xs font-semibold text-[#236900] uppercase tracking-wider mb-1">
+            Identificación Institucional Digital · SENA
           </p>
-          <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-100">
-            Carné Estudiantil con QR
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-[#00324d]">
+            Carné de Aprendiz con QR
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Presenta este carné digital al ingresar a la sede o laboratorio para validar tu identidad y programa.
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Presenta este carné digital al ingresar al centro de formación o ambiente para validar tu identidad y ficha.
           </p>
         </div>
 
@@ -218,33 +218,33 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
         </div>
       </div>
 
-      {/* Digital Student ID Card */}
+      {/* Digital Student ID Card (Credencial Oficial SENA) */}
       <div className="max-w-3xl mx-auto">
-        <div className="glass-panel-elevated rounded-3xl overflow-hidden border border-emerald-500/35 shadow-2xl">
+        <div className="bg-white rounded-3xl overflow-hidden border-2 border-[#39a900]/40 shadow-2xl relative">
           {/* Top Institutional Strip */}
-          <div className="bg-brand-700 text-white px-6 py-4 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center text-white">
-                <IdCard className="w-5 h-5" />
+          <div className="bg-gradient-to-r from-[#002336] via-[#00324d] to-[#236900] text-white px-6 py-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 backdrop-blur flex items-center justify-center text-white shadow-inner">
+                <IdCard className="w-6 h-6" />
               </div>
               <div>
-                <div className="text-xs font-bold uppercase tracking-widest text-brand-100">
-                  Carné Estudiantil Oficial
+                <div className="text-[11px] font-bold uppercase tracking-widest text-[#dcf5c8]">
+                  Credencial Digital Institucional · SENA
                 </div>
-                <div className="text-sm font-extrabold text-white leading-tight">
+                <div className="text-sm sm:text-base font-extrabold text-white leading-tight">
                   {institutionName}
                 </div>
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-white text-xs font-bold border border-white/20">
-              <CheckCircle2 className="w-3.5 h-3.5 text-brand-100" />
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#39a900] text-white text-xs font-bold border border-white/25 shadow-sm">
+              <CheckCircle2 className="w-3.5 h-3.5" />
               ACTIVO {currentYear}
             </span>
           </div>
 
           {/* Card Body */}
-          <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center bg-gradient-to-br from-white via-white to-[#f2fae9]">
             {/* Left: Student Info */}
             <div className="md:col-span-7 space-y-5">
               <div className="flex items-center gap-4">
@@ -253,19 +253,19 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
                     <img
                       src={activeAvatarUrl}
                       alt={`Foto de perfil de ${currentUser.name || 'Estudiante'}`}
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-400/50 shadow-lg"
+                      className="w-20 h-20 rounded-2xl object-cover border-2 border-[#39a900] shadow-md"
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-brand-600 flex items-center justify-center text-slate-950 text-xl font-extrabold shadow-lg">
+                    <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#00324d] to-[#236900] flex items-center justify-center text-white text-2xl font-extrabold shadow-md">
                       {getInitials(currentUser.name || 'Estudiante')}
                     </div>
                   )}
                   <label
                     htmlFor="student-card-avatar-upload"
                     title="Cambiar foto de perfil"
-                    className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-slate-900 border border-slate-600 hover:border-emerald-400 flex items-center justify-center text-slate-200 cursor-pointer shadow"
+                    className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-[#00324d] border-2 border-white hover:bg-[#236900] flex items-center justify-center text-white cursor-pointer shadow-md transition-colors"
                   >
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="w-4 h-4" />
                     <input
                       id="student-card-avatar-upload"
                       type="file"
@@ -276,66 +276,69 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
                   </label>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                    Aprendiz Matriculado
-                  </div>
-                  <h2 className="text-xl sm:text-2xl font-extrabold text-slate-100 truncate">
-                    {currentUser.name || 'Estudiante'}
+                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold uppercase tracking-wider text-[#236900]">
+                    {currentUser.role === 'INSTRUCTOR' ? 'Instructor SENA' : currentUser.role === 'ADMIN' ? 'Coordinación SENA' : 'Aprendiz Matriculado'}
+                  </span>
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-[#00324d] truncate mt-1">
+                    {currentUser.name || 'Aprendiz'}
                   </h2>
-                  <p className="text-xs font-mono-tabular text-cyan-300 font-semibold mt-0.5">
+                  <p className="text-xs font-mono-tabular text-slate-700 font-bold mt-0.5">
                     Documento: {documentId}
                   </p>
                   {photoError && (
-                    <p className="text-[11px] text-rose-400 mt-1">{photoError}</p>
+                    <p className="text-[11px] text-rose-600 font-semibold mt-1">{photoError}</p>
                   )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-1">
-                  <div className="text-slate-400 font-semibold flex items-center gap-1.5">
-                    <GraduationCap className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Programa / Carrera</span>
+                <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-1 shadow-xs">
+                  <div className="text-slate-600 font-semibold flex items-center gap-1.5">
+                    <GraduationCap className="w-3.5 h-3.5 text-[#236900]" />
+                    <span>Programa Formativo</span>
                   </div>
-                  <div className="text-slate-100 font-bold leading-snug">{programName}</div>
-                  <div className="text-[11px] font-mono-tabular text-cyan-300">
+                  <div className="text-[#00324d] font-bold leading-snug">{programName}</div>
+                  <div className="text-[11px] font-mono-tabular font-bold text-[#236900]">
                     Ficha: {cohortCode}
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-1">
-                  <div className="text-slate-400 font-semibold flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Sede / Campus</span>
+                <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-1 shadow-xs">
+                  <div className="text-slate-600 font-semibold flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#00324d]" />
+                    <span>Centro / Sede</span>
                   </div>
-                  <div className="text-slate-100 font-bold leading-snug">{campusName}</div>
-                  <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                  <div className="text-[#00324d] font-bold leading-snug">{campusName}</div>
+                  <div className="text-[11px] text-slate-600 flex items-center gap-1">
                     <Building2 className="w-3 h-3" />
-                    <span>{enrolledSession?.room ?? 'Aula asignada'}</span>
+                    <span>{enrolledSession?.room ?? 'Ambiente asignado'}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] font-mono-tabular text-slate-400">
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  ID: {currentUser.id.toUpperCase()}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 text-[11px] font-mono-tabular text-slate-600">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#236900]">
+                  <ShieldCheck className="w-4 h-4" />
+                  SELLO SENA · ID {currentUser.id.toUpperCase()}
                 </span>
-                <span>Correo: {currentUser.email}</span>
+                <span>{currentUser.email}</span>
               </div>
             </div>
 
             {/* Right: QR Code */}
             <div className="md:col-span-5 flex flex-col items-center justify-center">
-              <div className="p-4 rounded-3xl bg-white shadow-xl">
+              <div className="p-4 rounded-3xl bg-white border-2 border-[#00324d]/15 shadow-lg">
                 <QrMatrix value={studentQrPayload} size={190} />
               </div>
-              <div className="mt-3 flex items-center gap-1.5 text-xs font-mono-tabular font-semibold text-slate-300">
-                <QrCode className="w-3.5 h-3.5 text-emerald-400" />
+              <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs font-mono-tabular font-bold text-[#00324d]">
+                <QrCode className="w-3.5 h-3.5 text-[#236900]" />
                 <span>QR Personal · {cohortCode}</span>
               </div>
             </div>
           </div>
+
+          {/* Bottom Official SENA Accent Ribbon */}
+          <div className="h-2.5 w-full bg-gradient-to-r from-[#00324d] via-[#39a900] to-[#00324d]" />
         </div>
       </div>
     </div>

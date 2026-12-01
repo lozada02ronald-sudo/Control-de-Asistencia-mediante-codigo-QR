@@ -267,14 +267,14 @@ export const LearnerAttendanceScreen: React.FC<LearnerAttendanceScreenProps> = (
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-emerald-400 uppercase tracking-wider mb-1">
-            Registro Personal Verificado
+          <p className="text-xs font-semibold text-[#236900] uppercase tracking-wider mb-1">
+            Registro Personal Verificado · SENA
           </p>
-          <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-100">
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-[#00324d]">
             Mis Asistencias y Fallas
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Aprendiz: <strong className="text-slate-100">{currentUser.name || 'Aprendiz'}</strong>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Aprendiz: <strong className="text-[#00324d]">{currentUser.name || 'Aprendiz'}</strong>
             {currentUser.nationalId ? ` · ${currentUser.nationalId}` : ''}
           </p>
         </div>

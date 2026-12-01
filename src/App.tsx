@@ -183,6 +183,19 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    const titles: Record<AppScreen, string> = {
+      landing: 'Portal Institucional | AcadeQR SENA',
+      acceso: 'Ingreso y Registro | AcadeQR SENA',
+      overview: 'Monitoreo de Fichas | AcadeQR SENA',
+      projector: 'Proyector de Código QR | AcadeQR SENA',
+      scanner: 'Escáner de Asistencia | AcadeQR SENA',
+      roster: 'Bitácora de Asistencia | AcadeQR SENA',
+      admin: 'Administración y Auditoría | AcadeQR SENA',
+      'my-attendance': 'Mis Asistencias | AcadeQR SENA',
+      'student-card': 'Carné Digital con QR | AcadeQR SENA',
+      modules: 'Gestión Académica | AcadeQR SENA',
+    };
+    document.title = titles[activeScreen] || 'AcadeQR · Control de Asistencia SENA';
   }, [activeScreen]);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [pythonOnline, setPythonOnline] = useState(false);

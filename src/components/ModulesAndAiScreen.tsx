@@ -297,22 +297,22 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
   return (
     <div className="space-y-8 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-white/[0.08]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] font-bold uppercase tracking-wider">
-              <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              GESTIÓN INSTITUCIONAL
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-emerald-300 bg-emerald-50 text-[#236900] font-mono text-[10px] font-bold uppercase tracking-wider">
+              <span className="size-1.5 rounded-full bg-[#39a900]" />
+              GESTIÓN INSTITUCIONAL · SENA
             </span>
-            <span className="text-slate-500 font-mono text-[11px]">/</span>
-            <span className="text-slate-400 font-mono text-[11px] uppercase tracking-wider">
-              Módulos Académicos
+            <span className="text-slate-400 font-mono text-[11px]">/</span>
+            <span className="text-slate-600 font-mono text-[11px] uppercase tracking-wider">
+              Fichas y Ambientes
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Administración de Grupos y Sincronización
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#00324d] tracking-tight">
+            Administración de Fichas y Sincronización
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-600 mt-1">
             Matrícula de aprendices, control de sesiones en vivo y enlace con base de datos en tiempo real.
           </p>
         </div>

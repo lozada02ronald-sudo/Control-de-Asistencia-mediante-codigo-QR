@@ -427,10 +427,10 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-cyan-400 uppercase tracking-wider mb-1">
-            Lectura Óptica en Vivo & Registro Automático
+          <p className="text-xs font-semibold text-[#236900] uppercase tracking-wider mb-1">
+            Lectura Óptica en Vivo & Registro Automático · SENA
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-100">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#00324d]">
             Escáner de Asistencia QR
           </h1>
         </div>
@@ -442,7 +442,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           className="modern-input text-sm font-semibold min-w-[250px]"
         >
           {sessions.map((s) => (
-            <option key={s.id} value={s.id} className="bg-slate-900 text-slate-100">
+            <option key={s.id} value={s.id}>
               {s.cohortCode} — {s.room}
             </option>
           ))}
@@ -597,33 +597,33 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`rounded-2xl p-5 border shadow-xl animate-fade-in ${
+              className={`rounded-2xl p-5 border-2 shadow-lg animate-fade-in ${
                 lastResult.outcome === 'VERIFIED'
-                  ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-100'
+                  ? 'bg-emerald-50 border-[#39a900] text-[#00324d]'
                   : lastResult.outcome === 'LATE'
-                  ? 'bg-amber-950/60 border-amber-400/50 text-amber-100'
-                  : 'bg-rose-950/60 border-rose-400/50 text-rose-100'
+                  ? 'bg-amber-50 border-amber-500 text-slate-900'
+                  : 'bg-rose-50 border-rose-500 text-slate-900'
               }`}
             >
               <div className="flex items-start gap-3">
                 {lastResult.outcome === 'VERIFIED' && (
-                  <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-6 h-6 text-[#236900] shrink-0 mt-0.5" />
                 )}
                 {lastResult.outcome === 'LATE' && (
-                  <AlertTriangle className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" />
                 )}
                 {lastResult.outcome === 'DENIED' && (
-                  <XCircle className="w-6 h-6 text-rose-400 shrink-0 mt-0.5" />
+                  <XCircle className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-slate-100">{lastResult.title}</h2>
+                    <h2 className="text-base font-extrabold text-[#00324d]">{lastResult.title}</h2>
                     <span className="text-xs font-mono-tabular font-semibold opacity-80">
                       {lastResult.timestamp}
                     </span>
                   </div>
                   <p className="text-sm mt-1 leading-snug opacity-90">{lastResult.detail}</p>
-                  <div className="mt-3 pt-2.5 border-t border-white/15 flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono-tabular opacity-80">
+                  <div className="mt-3 pt-2.5 border-t border-slate-300/70 flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono-tabular text-slate-700">
                     {lastResult.learnerName && <span>{lastResult.learnerName}</span>}
                     {lastResult.distanceMeters !== undefined && (
                       <span>GPS: {lastResult.distanceMeters}m</span>
@@ -635,7 +635,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                     <button
                       type="button"
                       onClick={onGoToRoster}
-                      className="mt-4 w-full h-10 rounded-xl bg-white text-slate-100 hover:bg-brand-50 font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="mt-4 w-full h-10 rounded-xl bg-[#00324d] hover:bg-[#002336] text-white font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
                     >
                       <ClipboardList className="w-4 h-4" />
                       <span>Ir al Registro de Asistencia (Ver Listado)</span>

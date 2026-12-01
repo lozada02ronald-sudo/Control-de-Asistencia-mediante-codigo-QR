@@ -210,23 +210,23 @@ export const RosterScreen: React.FC<RosterScreenProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-white/[0.08]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] font-bold uppercase tracking-wider">
-              <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              REGISTRO OFICIAL
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-emerald-300 bg-emerald-50 text-[#236900] font-mono text-[10px] font-bold uppercase tracking-wider">
+              <span className="size-1.5 rounded-full bg-[#39a900]" />
+              REGISTRO OFICIAL · SENA
             </span>
-            <span className="text-slate-500 font-mono text-[11px]">/</span>
-            <span className="text-slate-400 font-mono text-[11px] uppercase tracking-wider">
+            <span className="text-slate-400 font-mono text-[11px]">/</span>
+            <span className="text-slate-600 font-mono text-[11px] uppercase tracking-wider">
               Control de Asistencia
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#00324d] tracking-tight">
             Bitácora de Asistencia y Matriz Diaria
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Validación de puntualidad por cohorte, auditoría de presencias y exportación certificada.
+          <p className="text-xs text-slate-600 mt-1">
+            Validación de puntualidad por ficha, auditoría de presencias y exportación certificada.
           </p>
         </div>
 
@@ -235,7 +235,7 @@ export const RosterScreen: React.FC<RosterScreenProps> = ({
             aria-label="Seleccionar listado de cohorte"
             value={activeSession.id}
             onChange={(e) => onSelectSession(e.target.value)}
-            className="h-8 px-3 rounded-lg bg-slate-900 border border-white/10 text-xs font-mono text-white focus:outline-none focus:border-emerald-500/50 min-w-[200px]"
+            className="h-10 px-3 rounded-xl bg-white border border-slate-400 text-xs font-mono font-semibold text-[#00324d] focus:outline-none focus:ring-2 focus:ring-[#236900] min-w-[200px]"
           >
             {sessions.map((s) => (
               <option key={s.id} value={s.id} className="bg-slate-900">
