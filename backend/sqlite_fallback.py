@@ -21,6 +21,10 @@ SQLITE_DB_PATH = Path(
 _INITIALIZED_PATHS: set[str] = set()
 
 
+def demo_seed_enabled() -> bool:
+    return os.getenv("ACADEQR_SEED_DEMO", "true").lower() not in ("0", "false", "no")
+
+
 def _hash_pw(plain: str) -> str:
     return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
@@ -146,7 +150,7 @@ def ensure_sqlite_initialized(db_path: Path = SQLITE_DB_PATH) -> None:
                 cur.execute(f"ALTER TABLE usuarios ADD COLUMN {column} TEXT NULL")
 
         cur.execute("SELECT COUNT(*) FROM usuarios")
-        if cur.fetchone()[0] == 0:
+        if cur.fetchone()[0] == 0 and demo_seed_enabled():
             today = datetime.date.today().isoformat()
             admin_pw = _hash_pw("Admin123!")
             inst_pw = _hash_pw("Instructor123!")

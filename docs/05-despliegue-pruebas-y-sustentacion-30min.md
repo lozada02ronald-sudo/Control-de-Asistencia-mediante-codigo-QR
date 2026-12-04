@@ -70,8 +70,11 @@ docker build -f Dockerfile.mvp -t acadeqr-sena-mvp .
 docker run -d -p 8000:8000 --name acadeqr-mvp acadeqr-sena-mvp
 ```
 
-### Opción C — Despliegue Cloud PaaS (Render / Railway)
-El repositorio incluye [render.yaml](../render.yaml) en la raíz. Basta con conectar el repositorio de GitHub en **Render.com -> New Blueprint Instance** y el servidor público HTTPS con certificado SSL se despliega automáticamente usando `Dockerfile.mvp` y `/api/health` como *healthcheck*.
+### Opción C — Publicación en Render
+
+1. En el [panel de Render](https://dashboard.render.com/), crea un **Blueprint** y conecta la rama `codex/publicar-acadeqr` del repositorio. [render.yaml](../render.yaml) configura el plan Starter, un disco persistente de 1 GB, HTTPS y el control de disponibilidad en `/api/health`. Revisa los cargos que muestra Render antes de confirmar.
+2. Cuando el servicio esté activo, abre **Shell** en el panel del servicio y ejecuta `python crear_admin.py`. El asistente solicita la contraseña sin mostrarla. Entra a `/admin` con esa cuenta para invitar instructores.
+3. Usa la dirección HTTPS que muestra Render para abrir el sitio y generar los QR de asistencia. Las cuentas y asistencias nuevas se guardan en el disco de Render. La base empieza vacía.
 
 ---
 

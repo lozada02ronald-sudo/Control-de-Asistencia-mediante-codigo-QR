@@ -1,22 +1,26 @@
 """Crea el primer administrador activo desde la terminal del servidor."""
 
+import os
 from getpass import getpass
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app import UserRegisterRequest, create_user_account, get_db_connection
+from app import UserRegisterRequest, get_db_connection, insert_user_account
 from mysql_compat import prepare_mysql_schema
+from sqlite_fallback import demo_seed_enabled
 
 
 def main() -> int:
     connection = get_db_connection()
     try:
-        if getattr(connection, "is_sqlite_fallback", False):
-            print("Conecta MySQL y vuelve a ejecutar este asistente para preparar la base de AcadeQR.")
+        sqlite = getattr(connection, "is_sqlite_fallback", False)
+        if sqlite and (demo_seed_enabled() or os.getenv("FORCE_SQLITE", "").lower() not in ("1", "true", "yes")):
+            print("Conecta MySQL o selecciona explícitamente una base SQLite sin datos de demostración.")
             return 1
 
-        prepare_mysql_schema(connection)
+        if not sqlite:
+            prepare_mysql_schema(connection)
         with connection.cursor() as cursor:
             cursor.execute("SELECT id FROM usuarios WHERE rol = 'ADMIN' AND activo = 1 LIMIT 1")
             if cursor.fetchone():
@@ -45,18 +49,24 @@ def main() -> int:
                 print("Revisa el nombre y el correo de la cuenta.")
                 return 1
 
-            cursor.execute("SELECT GET_LOCK(CONCAT(DATABASE(), ':acadeqr-first-admin'), 5) AS acquired")
-            if cursor.fetchone()["acquired"] != 1:
-                print("Ya se está preparando otra cuenta. Intenta nuevamente.")
-                return 1
+            if sqlite:
+                cursor.execute("BEGIN IMMEDIATE")
+            else:
+                cursor.execute("SELECT GET_LOCK(CONCAT(DATABASE(), ':acadeqr-first-admin'), 5) AS acquired")
+                if cursor.fetchone()["acquired"] != 1:
+                    print("Ya se está preparando otra cuenta. Intenta nuevamente.")
+                    return 1
             try:
                 cursor.execute("SELECT id FROM usuarios WHERE rol = 'ADMIN' AND activo = 1 LIMIT 1")
                 if cursor.fetchone():
                     print("Ya hay un administrador activo.")
                     return 1
-                create_user_account(account)
+                insert_user_account(cursor, account)
+                if sqlite:
+                    cursor.execute("COMMIT")
             finally:
-                cursor.execute("SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':acadeqr-first-admin'))")
+                if not sqlite:
+                    cursor.execute("SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':acadeqr-first-admin'))")
     except HTTPException as exc:
         print(exc.detail)
         return 1

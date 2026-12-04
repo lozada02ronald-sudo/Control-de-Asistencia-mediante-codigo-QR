@@ -28,7 +28,7 @@ import jwt
 import pymysql
 import pymysql.cursors
 import qrcode
-from fastapi import Depends, FastAPI, HTTPException, Query, Security, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -375,25 +375,29 @@ def register_user(req: UserRegisterRequest):
     return create_user_account(req)
 
 
+def insert_user_account(cursor, req: UserRegisterRequest) -> str:
+    cursor.execute("SELECT id FROM usuarios WHERE email = %s", (req.email,))
+    if cursor.fetchone():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El correo ya se encuentra registrado.")
+
+    user_id = f"usr-{uuid.uuid4().hex[:8]}"
+    pwd_hash = hash_password(req.password)
+    cursor.execute(
+        """
+        INSERT INTO usuarios (id, nombre, documento, ficha, email, password_hash, rol, programa, sede, activo, actualizado_en)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1, NOW())
+        """,
+        (user_id, req.nombre, req.documento, req.ficha, req.email, pwd_hash, req.rol, req.programa, req.sede),
+    )
+    return user_id
+
+
 def create_user_account(req: UserRegisterRequest):
     """Crea una cuenta con contraseña encriptada usando Bcrypt."""
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT id FROM usuarios WHERE email = %s", (req.email,))
-            if cursor.fetchone():
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El correo ya se encuentra registrado.")
-
-            user_id = f"usr-{uuid.uuid4().hex[:8]}"
-            pwd_hash = hash_password(req.password)
-
-            cursor.execute(
-                """
-                INSERT INTO usuarios (id, nombre, documento, ficha, email, password_hash, rol, programa, sede, activo, actualizado_en)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1, NOW())
-                """,
-                (user_id, req.nombre, req.documento, req.ficha, req.email, pwd_hash, req.rol, req.programa, req.sede),
-            )
+            user_id = insert_user_account(cursor, req)
 
         token = create_access_token({"sub": user_id, "email": req.email, "rol": req.rol})
         return {
@@ -1319,13 +1323,14 @@ if (FRONTEND_DIST / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    def serve_spa_frontend(full_path: str):
+    def serve_spa_frontend(full_path: str, request: Request):
         if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
             raise HTTPException(status_code=404, detail="Ruta no encontrada")
         candidate = (FRONTEND_DIST / full_path).resolve()
         if full_path and candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST.resolve())):
             return FileResponse(str(candidate))
-        return FileResponse(str(FRONTEND_DIST / "index.html"))
+        headers = {"X-Robots-Tag": "noindex"} if full_path or "token" in request.query_params else None
+        return FileResponse(str(FRONTEND_DIST / "index.html"), headers=headers)
 
 
 # ==========================================================

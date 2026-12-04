@@ -47,6 +47,7 @@ const USERS_STORAGE_KEY = 'acadeqr_registered_users_v1';
 const LOCKOUT_STORAGE_KEY = 'acadeqr_auth_lockout_v1';
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 60;
+const requireServerAccounts = import.meta.env.VITE_REQUIRE_SERVER_ACCOUNTS === 'true';
 
 interface StoredAccount extends AuthUserSession {
   passwordHash?: string;
@@ -310,7 +311,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
           setError(pwErr);
           return;
         }
-        if (accounts.some((acc) => acc.email === normalizedEmail)) {
+        if (!requireServerAccounts && accounts.some((acc) => acc.email === normalizedEmail)) {
           setError('No se pudo completar el registro. Si ya tienes cuenta, inicia sesión.');
           return;
         }
@@ -358,9 +359,9 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
           } else if (error instanceof ApiError && [400, 403, 409].includes(error.status)) {
             setError(error.detail);
           } else if (error instanceof ApiError && error.status === 500) {
-            setError('El servidor respondió, pero no pudo guardar la cuenta. Revisa el error en la terminal de AcadeQR.');
+            setError('El servidor no pudo guardar la cuenta. Intenta nuevamente.');
           } else {
-            setError('No se pudo conectar con el servidor de cuentas. Inicia AcadeQR con npm.cmd run dev.');
+            setError('No se pudo conectar con el servidor de cuentas. Intenta nuevamente.');
           }
         }
         return;
@@ -399,12 +400,16 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             return;
           }
         }
-        if (isAdminPortal) {
+        if (isAdminPortal || requireServerAccounts) {
+          if (apiRes.status >= 500) {
+            setError('El servidor de cuentas no está disponible.');
+            return;
+          }
           registerFailedAttempt();
           return;
         }
       } catch {
-        if (isAdminPortal) {
+        if (isAdminPortal || requireServerAccounts) {
           setError('El servidor de cuentas no está disponible.');
           return;
         }
@@ -980,7 +985,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 <label htmlFor="auth-password" className="block text-sm font-semibold text-slate-300">
                   Contraseña
                 </label>
-                {!isAdminPortal && mode === 'login' && (
+                {!requireServerAccounts && !isAdminPortal && mode === 'login' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1053,7 +1058,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         )}
 
         {/* Quick Demo Access */}
-        {!isAdminPortal && mode !== 'recover' && (
+        {!requireServerAccounts && !isAdminPortal && mode !== 'recover' && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5">
             <p className="text-[11px] text-center text-slate-500 uppercase tracking-wider font-bold">
               Acceso rápido a perfiles de prueba
@@ -1080,15 +1085,17 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 <span>Ing. Restrepo</span>
               </button>
             </div>
-            <div className="pt-2 text-center">
-              <a
-                href="/"
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#2563EB] transition-colors"
-              >
-                <ArrowLeft className="size-3.5" />
-                <span>Volver a la página principal</span>
-              </a>
-            </div>
+          </div>
+        )}
+        {!isAdminPortal && mode !== 'recover' && (
+          <div className="pt-2 text-center">
+            <a
+              href="/"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#2563EB] transition-colors"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>Volver a la página principal</span>
+            </a>
           </div>
         )}
       </section>

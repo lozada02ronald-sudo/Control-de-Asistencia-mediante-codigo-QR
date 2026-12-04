@@ -2,10 +2,21 @@ services:
   - type: web
     name: acadeqr-sena-mvp
     runtime: docker
+    plan: starter
     dockerfilePath: ./Dockerfile.mvp
     healthCheckPath: /api/health
+    disk:
+      name: acadeqr-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: JWT_SECRET
         generateValue: true
       - key: FORCE_SQLITE
         value: "true"
+      - key: SQLITE_DB_PATH
+        value: /var/data/acadeqr.db
+      - key: ACADEQR_SEED_DEMO
+        value: "false"
+      - key: TZ
+        value: America/Bogota
