@@ -13,11 +13,15 @@ Incluye:
 
 import base64
 import datetime
+import hashlib
 import io
 import os
+import secrets
+import sqlite3
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 import bcrypt
 import jwt
@@ -30,8 +34,9 @@ from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from mysql_compat import prepare_mysql_schema
 from sqlite_fallback import get_sqlite_connection
 
 # ==========================================================
@@ -43,14 +48,26 @@ DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_NAME = os.getenv("DB_NAME", "acadeqr_db")
 
-JWT_SECRET = os.getenv("JWT_SECRET", "acadeqr-secreto-jwt-super-seguro-2026-sena-xyz-32chars")
+JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_urlsafe(48)
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_HOURS = 24
 
 # ==========================================================
 # Inicialización de la Aplicación FastAPI con Swagger
 # ==========================================================
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    conn = get_db_connection()
+    try:
+        if not getattr(conn, "is_sqlite_fallback", False):
+            prepare_mysql_schema(conn)
+    finally:
+        conn.close()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AcadeQR — API REST Institucional",
     description="""
 API RESTful profesional para el control y verificación de asistencia académica mediante códigos QR dinámicos rotativos.
@@ -62,7 +79,7 @@ API RESTful profesional para el control y verificación de asistencia académica
 * **Motor QR Dinámico:** Rotación de tokens temporales de sesión e imágenes QR personalizadas con Pillow.
 * **Registro y Validación de Asistencia:** Verificación en tiempo real de token, proximidad geográfica y cálculo automático de puntualidad o tardanza.
     """,
-    version="3.0.0",
+    version="3.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_tags=[
@@ -150,7 +167,7 @@ def get_current_user(credentials: Optional[HTTPAuthorizationCredentials] = Secur
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT id, nombre, email, rol, programa, sede, activo FROM usuarios WHERE id = %s", (user_id,))
+            cursor.execute("SELECT id, nombre, documento, ficha, email, rol, programa, sede, activo FROM usuarios WHERE id = %s", (user_id,))
             user = cursor.fetchone()
             if not user or not user["activo"]:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario inactivo o no encontrado.")
@@ -174,9 +191,13 @@ def require_roles(allowed_roles: List[str]):
 # ==========================================================
 # Esquemas Pydantic para Validación y Documentación
 # ==========================================================
+FichaNumber = Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
+
+
 class UserRegisterRequest(BaseModel):
     nombre: str = Field(..., min_length=3, max_length=120, example="Estefanía Olaya")
     documento: Optional[str] = Field(None, example="CC 1.025.889.102")
+    ficha: Optional[FichaNumber] = None
     email: EmailStr = Field(..., example="estefania.olaya@soy.sena.edu.co")
     password: str = Field(..., min_length=6, example="ClaveSegura123")
     rol: Literal["ADMIN", "INSTRUCTOR", "APRENDIZ"] = Field(default="APRENDIZ")
@@ -184,9 +205,47 @@ class UserRegisterRequest(BaseModel):
     sede: Optional[str] = Field(None, example="Sede Central")
 
 
+class InstructorInvitationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str = Field(min_length=3, max_length=120)
+    email: EmailStr = Field(max_length=160)
+
+    @field_validator("nombre", "email", mode="before")
+    @classmethod
+    def trim_invitation_fields(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class InstructorActivationRequest(BaseModel):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    password: str = Field(min_length=8, max_length=72)
+
+
+class InstructorStatusRequest(BaseModel):
+    activo: bool
+
+
 class UserLoginRequest(BaseModel):
     email: EmailStr = Field(..., example="admin@acadeqr.edu.co")
     password: str = Field(..., example="Admin123!")
+
+
+class LearnerProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str = Field(min_length=3, max_length=120)
+    documento: Optional[str] = Field(max_length=40)
+    ficha: Optional[FichaNumber] = None
+    email: EmailStr = Field(max_length=160)
+    programa: Optional[str] = Field(max_length=160)
+    sede: Optional[str] = Field(max_length=120)
+    password_actual: str = Field(min_length=1, max_length=72)
+
+    @field_validator("nombre", "documento", "ficha", "email", "programa", "sede", mode="before")
+    @classmethod
+    def trim_profile_fields(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class UserUpdateRequest(BaseModel):
@@ -238,7 +297,7 @@ class QrGenerateRequest(BaseModel):
 class AttendanceScanRequest(BaseModel):
     sesion_id: str = Field(..., example="ses-2841")
     token_qr: str = Field(..., example="ACADEQR:COH-2841:TK-882194:SEC-104")
-    distancia_metros: int = Field(..., ge=0, example=15, description="Distancia GPS calculada entre el aprendiz y el aula.")
+    distancia_metros: Optional[int] = Field(None, ge=0, example=15, description="Distancia medida al aula, cuando está disponible.")
     aprendiz_id: Optional[str] = Field(None, description="ID del aprendiz. Si se omite, se toma del token de usuario autenticado.")
 
 
@@ -261,7 +320,7 @@ class AttendanceRegisterDirectRequest(BaseModel):
     national_id: Optional[str] = Field("—", example="CC 1.088.341.552")
     token_used: Optional[str] = Field(None, example="ACADEQR:COH-2841:TK-882194:SEC-104")
     method: Optional[str] = Field("Dynamic QR", example="Dynamic QR")
-    distance_meters: Optional[int] = Field(0, example=15)
+    distance_meters: Optional[int] = Field(None, ge=0, example=15)
     status: Optional[str] = Field("PRESENT", example="PRESENT")
 
 
@@ -292,7 +351,8 @@ def health_check():
         db_status = f"error: {str(e)}"
 
     return {
-        "status": "online",
+        "status": "online" if db_status.startswith("conectado_") else "error",
+        "api_version": app.version,
         "engine": "Python 3 + FastAPI + JWT + Bcrypt",
         "database": {
             "driver": db_driver,
@@ -310,7 +370,13 @@ def health_check():
 # ==========================================================
 @app.post("/api/auth/register", tags=["Autenticación"], status_code=status.HTTP_201_CREATED, summary="Registrar nuevo usuario")
 def register_user(req: UserRegisterRequest):
-    """Crea una nueva cuenta de usuario en MySQL con contraseña encriptada usando Bcrypt."""
+    if req.rol != "APRENDIZ":
+        raise HTTPException(status_code=403, detail="Solo un administrador puede crear cuentas de personal.")
+    return create_user_account(req)
+
+
+def create_user_account(req: UserRegisterRequest):
+    """Crea una cuenta con contraseña encriptada usando Bcrypt."""
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
@@ -323,10 +389,10 @@ def register_user(req: UserRegisterRequest):
 
             cursor.execute(
                 """
-                INSERT INTO usuarios (id, nombre, documento, email, password_hash, rol, programa, sede, activo)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1)
+                INSERT INTO usuarios (id, nombre, documento, ficha, email, password_hash, rol, programa, sede, activo, actualizado_en)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1, NOW())
                 """,
-                (user_id, req.nombre, req.documento, req.email, pwd_hash, req.rol, req.programa, req.sede),
+                (user_id, req.nombre, req.documento, req.ficha, req.email, pwd_hash, req.rol, req.programa, req.sede),
             )
 
         token = create_access_token({"sub": user_id, "email": req.email, "rol": req.rol})
@@ -337,6 +403,8 @@ def register_user(req: UserRegisterRequest):
             "usuario": {
                 "id": user_id,
                 "nombre": req.nombre,
+                "documento": req.documento,
+                "ficha": req.ficha,
                 "email": req.email,
                 "rol": req.rol,
                 "programa": req.programa,
@@ -355,7 +423,7 @@ def login_user(req: UserLoginRequest):
         with conn.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT id, nombre, email, password_hash, rol, programa, sede, activo 
+                SELECT id, nombre, documento, ficha, email, password_hash, rol, programa, sede, activo
                 FROM usuarios WHERE email = %s
                 """,
                 (req.email,),
@@ -376,6 +444,8 @@ def login_user(req: UserLoginRequest):
                 "usuario": {
                     "id": user["id"],
                     "nombre": user["nombre"],
+                    "documento": user.get("documento"),
+                    "ficha": user.get("ficha"),
                     "email": user["email"],
                     "rol": user["rol"],
                     "programa": user["programa"],
@@ -386,36 +456,64 @@ def login_user(req: UserLoginRequest):
         conn.close()
 
 
-@app.post("/api/auth/forgot-password", tags=["Autenticación"], summary="Recuperación de contraseña con código OTP")
+@app.post("/api/auth/forgot-password", tags=["Autenticación"], summary="Consultar disponibilidad de recuperación")
 def forgot_password(req: ForgotPasswordRequest):
-    """Permite solicitar o verificar código de recuperación para restablecer la contraseña institucional."""
-    conn = get_db_connection()
-    try:
-        with conn.cursor() as cursor:
-            cursor.execute("SELECT id, nombre, email FROM usuarios WHERE email = %s AND activo = 1", (req.email,))
-            user = cursor.fetchone()
-            if not user:
-                return {"mensaje": "Si el correo está registrado, se ha enviado un código de verificación.", "enviado": True}
-
-            if req.new_password:
-                new_hash = hash_password(req.new_password)
-                cursor.execute("UPDATE usuarios SET password_hash = %s WHERE id = %s", (new_hash, user["id"]))
-                return {"mensaje": "Contraseña actualizada exitosamente. Ya puedes iniciar sesión.", "actualizado": True}
-
-            return {
-                "mensaje": f"Código de verificación generado para {user['nombre']}.",
-                "email": req.email,
-                "demo_code": "482910",
-                "enviado": True,
-            }
-    finally:
-        conn.close()
+    # El portal no tiene un canal de entrega de códigos verificados para cuentas del servidor.
+    raise HTTPException(status_code=503, detail="Solicita la recuperación de tu cuenta a administración.")
 
 
 @app.get("/api/auth/me", tags=["Autenticación"], summary="Obtener perfil del usuario autenticado")
 def get_current_user_profile(current_user: dict = Depends(get_current_user)):
     """Retorna los datos del usuario logueado extrayendo su identidad del Bearer Token."""
     return {"usuario": current_user}
+
+
+@app.put("/api/auth/me", tags=["Autenticación"], summary="Actualizar datos propios de aprendiz")
+def update_learner_profile(req: LearnerProfileUpdate, current_user: dict = Depends(require_roles(["APRENDIZ"]))):
+    user_id = current_user["id"]
+    email = str(req.email).lower()
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT password_hash FROM usuarios WHERE id = %s AND rol = 'APRENDIZ' AND activo = 1", (user_id,))
+            credentials = cursor.fetchone()
+            if not credentials or not verify_password(req.password_actual, credentials["password_hash"]):
+                raise HTTPException(status_code=403, detail="La contraseña actual es incorrecta.")
+
+            fields = (
+                req.nombre, req.documento or None, email, req.programa or None, req.sede or None,
+                "ficha" in req.model_fields_set, req.ficha,
+            )
+            cursor.execute(
+                """
+                UPDATE usuarios SET nombre = %s, documento = %s, email = %s, programa = %s, sede = %s,
+                    ficha = CASE WHEN %s THEN %s ELSE ficha END, actualizado_en = NOW()
+                WHERE id = %s AND rol = 'APRENDIZ' AND activo = 1 AND password_hash = %s
+                """,
+                (*fields, user_id, credentials["password_hash"]),
+            )
+            cursor.execute(
+                """
+                SELECT id, nombre, documento, ficha, email, rol, programa, sede, activo
+                FROM usuarios
+                WHERE id = %s AND rol = 'APRENDIZ' AND activo = 1 AND password_hash = %s
+                """,
+                (user_id, credentials["password_hash"]),
+            )
+            updated = cursor.fetchone()
+            if not updated:
+                raise HTTPException(status_code=403, detail="La cuenta cambió. Vuelve a iniciar sesión.")
+            return {"usuario": updated}
+    except pymysql.err.IntegrityError as exc:
+        if exc.args[0] != 1062:
+            raise
+        raise HTTPException(status_code=409, detail="El correo ya está en uso.") from exc
+    except sqlite3.IntegrityError as exc:
+        if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+            raise
+        raise HTTPException(status_code=409, detail="El correo ya está en uso.") from exc
+    finally:
+        conn.close()
 
 
 # ==========================================================
@@ -468,7 +566,7 @@ def get_user_detail(usuario_id: str, current_user: dict = Depends(get_current_us
 
 @app.post("/api/usuarios", tags=["Usuarios"], status_code=status.HTTP_201_CREATED, summary="Crear usuario (Solo ADMIN)")
 def create_user_admin(req: UserRegisterRequest, current_user: dict = Depends(require_roles(["ADMIN"]))):
-    return register_user(req)
+    return create_user_account(req)
 
 
 @app.put("/api/usuarios/{usuario_id}", tags=["Usuarios"], summary="Actualizar usuario (Solo ADMIN)")
@@ -530,6 +628,156 @@ def delete_user(usuario_id: str, current_user: dict = Depends(require_roles(["AD
         conn.close()
 
 
+@app.get("/api/admin/resumen", tags=["Administración"])
+def get_admin_dashboard(current_user: dict = Depends(require_roles(["ADMIN"]))):
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM usuarios WHERE rol = 'APRENDIZ' AND activo = 1) AS aprendices,
+                    (SELECT COUNT(*) FROM usuarios WHERE rol = 'INSTRUCTOR' AND activo = 1) AS instructores,
+                    (SELECT COUNT(*) FROM sesiones WHERE activa = 1) AS sesiones_activas,
+                    (SELECT COUNT(*) FROM asistencias WHERE fecha_registro = CURDATE()
+                        AND estado IN ('PRESENTE', 'TARDANZA')) AS asistencias_hoy
+                """
+            )
+            metrics = cursor.fetchone()
+            cursor.execute(
+                """
+                SELECT id, nombre, email, activo, invitacion_vence
+                FROM usuarios WHERE rol = 'INSTRUCTOR' ORDER BY nombre, id
+                """
+            )
+            instructors = cursor.fetchall()
+            for instructor in instructors:
+                expires = instructor["invitacion_vence"]
+                if expires:
+                    instructor["invitacion_vence"] = datetime.datetime.fromisoformat(str(expires)).astimezone().isoformat()
+            cursor.execute(
+                """
+                SELECT a.id, u.nombre AS aprendiz, s.nombre AS sesion, a.estado, a.registrado_en
+                FROM asistencias a
+                JOIN usuarios u ON u.id = a.aprendiz_id
+                JOIN sesiones s ON s.id = a.sesion_id
+                ORDER BY a.registrado_en DESC, a.id DESC LIMIT 8
+                """
+            )
+            recent = cursor.fetchall()
+            return {"metricas": metrics, "instructores": instructors, "asistencias_recientes": recent}
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/invitaciones", tags=["Administración"], status_code=201)
+def invite_instructor(req: InstructorInvitationRequest, current_user: dict = Depends(require_roles(["ADMIN"]))):
+    email = str(req.email).lower()
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+    expires = datetime.datetime.now() + datetime.timedelta(hours=24)
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT id, rol, activo, invitacion_hash FROM usuarios WHERE email = %s", (email,))
+            existing = cursor.fetchone()
+            if existing:
+                if existing["rol"] != "INSTRUCTOR" or existing["activo"] or not existing["invitacion_hash"]:
+                    raise HTTPException(status_code=409, detail="El correo ya pertenece a una cuenta registrada.")
+                cursor.execute(
+                    """
+                    UPDATE usuarios SET nombre = %s, invitacion_hash = %s, invitacion_vence = %s, actualizado_en = NOW()
+                    WHERE id = %s AND rol = 'INSTRUCTOR' AND activo = 0 AND invitacion_hash = %s
+                    """,
+                    (req.nombre, digest, expires, existing["id"], existing["invitacion_hash"]),
+                )
+                if cursor.rowcount != 1:
+                    raise HTTPException(status_code=409, detail="La invitación cambió. Actualiza el listado.")
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO usuarios
+                    (id, nombre, email, password_hash, rol, activo, invitacion_hash, invitacion_vence, actualizado_en)
+                    VALUES (%s, %s, %s, '!', 'INSTRUCTOR', 0, %s, %s, NOW())
+                    """,
+                    (str(uuid.uuid4()), req.nombre, email, digest, expires),
+                )
+            return {"token": token, "vence_en": expires.astimezone().isoformat()}
+    except pymysql.err.IntegrityError as exc:
+        if exc.args[0] != 1062:
+            raise
+        raise HTTPException(status_code=409, detail="El correo ya pertenece a una cuenta registrada.") from exc
+    except sqlite3.IntegrityError as exc:
+        if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+            raise
+        raise HTTPException(status_code=409, detail="El correo ya pertenece a una cuenta registrada.") from exc
+    finally:
+        conn.close()
+
+
+@app.post("/api/auth/activar-instructor", tags=["Autenticación"])
+def activate_instructor(req: InstructorActivationRequest):
+    password = req.password
+    if (
+        len(password.encode("utf-8")) > 72
+        or not any(c.isupper() for c in password)
+        or not any(c.islower() for c in password)
+        or not any(c.isdecimal() for c in password)
+    ):
+        raise HTTPException(status_code=422, detail="Usa una contraseña con mayúscula, minúscula y número, de hasta 72 bytes.")
+    digest = hashlib.sha256(req.token.encode("ascii")).hexdigest()
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id FROM usuarios
+                WHERE invitacion_hash = %s AND invitacion_vence > NOW() AND rol = 'INSTRUCTOR' AND activo = 0
+                """,
+                (digest,),
+            )
+            account = cursor.fetchone()
+            if account:
+                cursor.execute(
+                    """
+                    UPDATE usuarios
+                    SET password_hash = %s, activo = 1, invitacion_hash = NULL, invitacion_vence = NULL, actualizado_en = NOW()
+                    WHERE id = %s AND invitacion_hash = %s AND invitacion_vence > NOW()
+                      AND rol = 'INSTRUCTOR' AND activo = 0
+                    """,
+                    (hash_password(password), account["id"], digest),
+                )
+                if cursor.rowcount == 1:
+                    return {"mensaje": "Acceso activado. Ya puedes iniciar sesión como instructor."}
+            raise HTTPException(status_code=400, detail="La invitación venció, ya se usó o no es válida.")
+    finally:
+        conn.close()
+
+
+@app.put("/api/admin/instructores/{usuario_id}/estado", tags=["Administración"])
+def set_instructor_status(usuario_id: str, req: InstructorStatusRequest, current_user: dict = Depends(require_roles(["ADMIN"]))):
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE usuarios SET activo = %s, actualizado_en = NOW()
+                WHERE id = %s AND rol = 'INSTRUCTOR' AND invitacion_hash IS NULL
+                """,
+                (req.activo, usuario_id),
+            )
+            cursor.execute(
+                "SELECT activo FROM usuarios WHERE id = %s AND rol = 'INSTRUCTOR' AND invitacion_hash IS NULL",
+                (usuario_id,),
+            )
+            account = cursor.fetchone()
+            if not account:
+                raise HTTPException(status_code=404, detail="El instructor no existe o su invitación aún está pendiente.")
+            return {"activo": bool(account["activo"])}
+    finally:
+        conn.close()
+
+
 # ==========================================================
 # 4. Operaciones CRUD: Sesiones de Clase
 # ==========================================================
@@ -585,16 +833,17 @@ def get_session_detail(sesion_id: str, current_user: dict = Depends(get_current_
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
 
             # Obtener registros de asistencia asociados
+            learner_id = current_user["id"] if current_user["rol"] == "APRENDIZ" else None
             cursor.execute(
                 """
                 SELECT a.id, a.aprendiz_id, u.nombre as aprendiz_nombre, u.documento, u.email,
                        a.estado, a.metodo, a.distancia_metros, a.firma_token, a.nota, a.registrado_en
                 FROM asistencias a
                 LEFT JOIN usuarios u ON a.aprendiz_id = u.id
-                WHERE a.sesion_id = %s
+                WHERE a.sesion_id = %s AND (%s IS NULL OR a.aprendiz_id = %s)
                 ORDER BY a.registrado_en ASC
                 """,
-                (sesion_id,),
+                (sesion_id, learner_id, learner_id),
             )
             asistencias = cursor.fetchall()
 
@@ -632,8 +881,8 @@ def create_session(req: SessionCreateRequest, current_user: dict = Depends(requi
             cursor.execute(
                 """
                 INSERT INTO sesiones 
-                (id, instructor_id, codigo_cohorte, nombre, departamento, sede, aula, fecha, hora_inicio, hora_fin, activa, geocerca_metros, gracia_minutos)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s)
+                (id, instructor_id, codigo_cohorte, nombre, departamento, sede, aula, fecha, hora_inicio, hora_fin, activa, geocerca_metros, gracia_minutos, actualizado_en)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, NOW())
                 """,
                 (
                     sesion_id,
@@ -651,18 +900,9 @@ def create_session(req: SessionCreateRequest, current_user: dict = Depends(requi
                 ),
             )
 
-            # Generar el primer token QR de la sesión
-            initial_token = f"ACADEQR:{req.codigo_cohorte}:TK-{uuid.uuid4().hex[:6].upper()}:SEC-001"
-            expires = datetime.datetime.now() + datetime.timedelta(seconds=30)
-            cursor.execute(
-                "INSERT INTO codigos_qr (id, sesion_id, token, expira_en, revocado) VALUES (%s, %s, %s, %s, 0)",
-                (f"qr-{uuid.uuid4().hex[:6]}", sesion_id, initial_token, expires),
-            )
-
         return {
             "mensaje": "Sesión creada exitosamente.",
             "sesion_id": sesion_id,
-            "token_inicial": initial_token,
         }
     finally:
         conn.close()
@@ -716,7 +956,7 @@ def delete_session(sesion_id: str, current_user: dict = Depends(require_roles(["
 # 5. Motor de Códigos QR Dinámicos (Pillow + QR)
 # ==========================================================
 @app.post("/api/qr/rotate", tags=["Códigos QR Dinámicos"], summary="Rotar token QR de la sesión en tiempo real")
-def rotate_session_qr(req: QrRotateRequest, current_user: dict = Depends(require_roles(["ADMIN", "INSTRUCTOR"]))):
+def rotate_session_qr(req: QrRotateRequest, current_user: dict = Depends(require_roles(["INSTRUCTOR"]))):
     """
     Revoca los tokens anteriores e inserta un nuevo token criptográfico con expiración en segundos.
     Ideal para la proyección continua en clase y evitar compartir capturas de pantalla fijas.
@@ -724,15 +964,21 @@ def rotate_session_qr(req: QrRotateRequest, current_user: dict = Depends(require
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT id, codigo_cohorte, activa FROM sesiones WHERE id = %s", (req.sesion_id,))
+            is_sqlite = getattr(conn, "is_sqlite_fallback", False)
+            cursor.execute("BEGIN IMMEDIATE" if is_sqlite else "START TRANSACTION")
+            lock = "" if is_sqlite else " FOR UPDATE"
+            cursor.execute("SELECT id, instructor_id, codigo_cohorte, activa FROM sesiones WHERE id = %s" + lock, (req.sesion_id,))
             session = cursor.fetchone()
             if not session or not session["activa"]:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Sesión no encontrada o inactiva.")
 
+            if session["instructor_id"] != current_user["id"]:
+                raise HTTPException(status_code=403, detail="Solo el instructor de la sesión puede generar su QR.")
+
             # Revocar tokens anteriores
             cursor.execute("UPDATE codigos_qr SET revocado = 1 WHERE sesion_id = %s", (req.sesion_id,))
 
-            new_token = f"ACADEQR:{session['codigo_cohorte']}:TK-{uuid.uuid4().hex[:6].upper()}:SEC-{datetime.datetime.now().strftime('%S')}"
+            new_token = f"ACADEQR:{session['codigo_cohorte']}:TK-{uuid.uuid4().hex[:24].upper()}"
             expires = datetime.datetime.now() + datetime.timedelta(seconds=req.segundos_validez)
             qr_id = f"qr-{uuid.uuid4().hex[:6]}"
 
@@ -741,11 +987,12 @@ def rotate_session_qr(req: QrRotateRequest, current_user: dict = Depends(require
                 (qr_id, req.sesion_id, new_token, expires),
             )
 
+            cursor.execute("COMMIT")
             return {
                 "mensaje": "Token QR rotado con éxito.",
                 "sesion_id": req.sesion_id,
                 "token": new_token,
-                "expira_en": expires.isoformat(),
+                "expira_en": expires.astimezone().isoformat(),
                 "validez_segundos": req.segundos_validez,
             }
     finally:
@@ -753,23 +1000,24 @@ def rotate_session_qr(req: QrRotateRequest, current_user: dict = Depends(require
 
 
 @app.get("/api/qr/active/{sesion_id}", tags=["Códigos QR Dinámicos"], summary="Obtener el QR activo de una sesión")
-def get_active_qr(sesion_id: str):
+def get_active_qr(sesion_id: str, current_user: dict = Depends(get_current_user)):
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT token, expira_en, creado_en 
-                FROM codigos_qr 
-                WHERE sesion_id = %s AND revocado = 0 AND expira_en > NOW()
-                ORDER BY creado_en DESC LIMIT 1
+                SELECT q.token, q.expira_en, q.creado_en
+                FROM codigos_qr q JOIN sesiones s ON s.id = q.sesion_id
+                WHERE q.sesion_id = %s AND s.activa = 1 AND q.revocado = 0 AND q.expira_en > NOW()
+                ORDER BY q.creado_en DESC LIMIT 1
                 """,
                 (sesion_id,),
             )
             qr = cursor.fetchone()
             if not qr:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No hay token QR activo para esta sesión. Rótalo.")
-            return {"sesion_id": sesion_id, "qr": qr}
+            expires = datetime.datetime.fromisoformat(str(qr["expira_en"])).astimezone().isoformat()
+            return {"sesion_id": sesion_id, "qr": {**qr, "expira_en": expires}}
     finally:
         conn.close()
 
@@ -871,7 +1119,7 @@ def list_attendances(
 
 
 @app.post("/api/asistencias/scan", tags=["Asistencias"], status_code=status.HTTP_201_CREATED, summary="Escanear y validar asistencia QR en tiempo real")
-def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = Depends(get_current_user)):
+def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = Depends(require_roles(["APRENDIZ"]))):
     """
     Valida el token QR escaneado:
     1. Verifica que la sesión esté activa.
@@ -880,7 +1128,9 @@ def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = 
     4. Determina si el registro entra en margen puntual (PRESENTE) o en margen de gracia (TARDANZA).
     5. Registra o actualiza la asistencia en MySQL.
     """
-    aprendiz_id = req.aprendiz_id if (req.aprendiz_id and current_user["rol"] in ["ADMIN", "INSTRUCTOR"]) else current_user["id"]
+    if current_user["rol"] != "APRENDIZ":
+        raise HTTPException(status_code=403, detail="El registro personal por QR requiere una cuenta de aprendiz.")
+    aprendiz_id = current_user["id"]
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
@@ -896,16 +1146,16 @@ def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = 
             cursor.execute(
                 """
                 SELECT * FROM codigos_qr 
-                WHERE sesion_id = %s AND token = %s AND revocado = 0
+                WHERE sesion_id = %s AND token = %s AND revocado = 0 AND expira_en > NOW()
                 """,
                 (req.sesion_id, req.token_qr),
             )
             qr = cursor.fetchone()
             if not qr:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Código QR inválido o revocado.")
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Código QR inválido, vencido o revocado.")
 
             # 3. Validar geocerca
-            if req.distancia_metros > session["geocerca_metros"]:
+            if req.distancia_metros is not None and req.distancia_metros > session["geocerca_metros"]:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Fuera del radio permitido. Distancia: {req.distancia_metros}m. Máximo permitido: {session['geocerca_metros']}m.",
@@ -930,28 +1180,38 @@ def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = 
             att_id = f"att-{uuid.uuid4().hex[:6]}"
             token_sig = f"SIG-{req.token_qr[-6:]}"
 
-            # 5. Insertar o actualizar asistencia
+            # Una lectura repetida conserva la asistencia ya registrada y los cambios del personal.
             cursor.execute(
                 """
                 INSERT INTO asistencias 
                 (id, sesion_id, aprendiz_id, estado, metodo, distancia_metros, firma_token, nota, fecha_registro, registrado_en)
                 VALUES (%s, %s, %s, %s, 'Dynamic QR', %s, %s, %s, %s, NOW())
                 ON DUPLICATE KEY UPDATE 
-                    estado = VALUES(estado),
-                    distancia_metros = VALUES(distancia_metros),
-                    firma_token = VALUES(firma_token),
-                    nota = VALUES(nota),
-                    registrado_en = NOW()
+                    distancia_metros = CASE WHEN asistencias.estado = 'AUSENTE' THEN VALUES(distancia_metros) ELSE asistencias.distancia_metros END,
+                    firma_token = CASE WHEN asistencias.estado = 'AUSENTE' THEN VALUES(firma_token) ELSE asistencias.firma_token END,
+                    nota = CASE WHEN asistencias.estado = 'AUSENTE' THEN VALUES(nota) ELSE asistencias.nota END,
+                    registrado_en = CASE WHEN asistencias.estado = 'AUSENTE' THEN NOW() ELSE asistencias.registrado_en END,
+                    estado = CASE WHEN asistencias.estado = 'AUSENTE' THEN VALUES(estado) ELSE asistencias.estado END
                 """,
                 (att_id, req.sesion_id, aprendiz_id, estado, req.distancia_metros, token_sig, nota, today_str),
             )
 
+            cursor.execute(
+                """
+                SELECT id, estado, distancia_metros, firma_token
+                FROM asistencias
+                WHERE sesion_id = %s AND aprendiz_id = %s AND fecha_registro = %s
+                """,
+                (req.sesion_id, aprendiz_id, today_str),
+            )
+            record = cursor.fetchone()
+            message = "Asistencia registrada con éxito" if record["id"] == att_id else "Ya tienes un registro de asistencia"
             return {
                 "verificado": True,
-                "mensaje": f"Asistencia registrada con éxito: {estado}",
-                "estado": estado,
-                "distancia_metros": req.distancia_metros,
-                "firma_token": token_sig,
+                "mensaje": f"{message}: {record['estado']}",
+                "estado": record["estado"],
+                "distancia_metros": record["distancia_metros"],
+                "firma_token": record["firma_token"],
                 "fecha": today_str,
             }
     finally:
@@ -959,74 +1219,23 @@ def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = 
 
 
 @app.post("/api/attendance/register", tags=["Asistencias"], status_code=status.HTTP_201_CREATED, summary="Registro directo desde la interfaz de escaneo")
-def register_attendance_direct(req: AttendanceRegisterDirectRequest):
-    """
-    Endpoint directo utilizado por el escáner del cliente.
-    Garantiza que la sesión y aprendiz existan en MySQL y registra el evento forense de asistencia.
-    """
-    conn = get_db_connection()
-    try:
-        with conn.cursor() as cursor:
-            # 1. Asegurar que el usuario exista
-            cursor.execute("SELECT id FROM usuarios WHERE id = %s", (req.learner_id,))
-            if not cursor.fetchone():
-                cursor.execute(
-                    """
-                    INSERT INTO usuarios (id, nombre, documento, email, password_hash, rol, activo)
-                    VALUES (%s, %s, %s, %s, %s, 'APRENDIZ', 1)
-                    ON DUPLICATE KEY UPDATE nombre = VALUES(nombre)
-                    """,
-                    (
-                        req.learner_id,
-                        req.learner_name or "Aprendiz",
-                        req.national_id or "—",
-                        f"{req.learner_id}@soy.sena.edu.co",
-                        hash_password("Sena1234!"),
-                    ),
-                )
-
-            # 2. Asegurar que la sesión exista
-            cursor.execute("SELECT id FROM sesiones WHERE id = %s", (req.session_id,))
-            if not cursor.fetchone():
-                cursor.execute(
-                    """
-                    INSERT INTO sesiones (id, codigo_cohorte, nombre, sede, aula, fecha, hora_inicio, hora_fin, activa)
-                    VALUES (%s, %s, %s, 'Sede Central', 'Aula 101', CURDATE(), '08:00:00', '12:00:00', 1)
-                    ON DUPLICATE KEY UPDATE activa = 1
-                    """,
-                    (req.session_id, req.cohort_code or "COH-2841", f"Sesión {req.cohort_code or req.session_id}"),
-                )
-
-            # 3. Registrar o actualizar asistencia
-            att_id = f"att-{uuid.uuid4().hex[:6]}"
-            token_sig = f"SIG-{(req.token_used or 'DEFAULT')[-6:]}"
-            today_str = datetime.date.today().isoformat()
-            estado = "PRESENTE" if req.status in ["PRESENT", "PRESENTE"] else "TARDANZA" if req.status in ["LATE", "TARDANZA"] else "AUSENTE"
-
-            cursor.execute(
-                """
-                INSERT INTO asistencias 
-                (id, sesion_id, aprendiz_id, estado, metodo, distancia_metros, firma_token, nota, fecha_registro, registrado_en)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, 'Escaneado en aula', %s, NOW())
-                ON DUPLICATE KEY UPDATE 
-                    estado = VALUES(estado),
-                    distancia_metros = VALUES(distancia_metros),
-                    firma_token = VALUES(firma_token),
-                    registrado_en = NOW()
-                """,
-                (att_id, req.session_id, req.learner_id, estado, req.method or "Dynamic QR", req.distance_meters or 0, token_sig, today_str),
-            )
-
-            return {
-                "ok": True,
-                "mensaje": "Asistencia sincronizada y guardada en base de datos MySQL.",
-                "asistencia_id": att_id,
-                "estado": estado,
-                "aprendiz": req.learner_name,
-                "fecha": today_str,
-            }
-    finally:
-        conn.close()
+def register_attendance_direct(
+    req: AttendanceRegisterDirectRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Valida los enlaces de clientes anteriores con las mismas reglas del escáner."""
+    if not req.token_used:
+        raise HTTPException(status_code=400, detail="Se requiere un código QR vigente.")
+    result = scan_and_verify_attendance(
+        AttendanceScanRequest(
+            sesion_id=req.session_id,
+            token_qr=req.token_used,
+            distancia_metros=req.distance_meters,
+            aprendiz_id=req.learner_id,
+        ),
+        current_user,
+    )
+    return {"ok": True, **result}
 
 
 @app.put("/api/asistencias/{asistencia_id}", tags=["Asistencias"], summary="Modificar estado de asistencia (Instructor Override)")

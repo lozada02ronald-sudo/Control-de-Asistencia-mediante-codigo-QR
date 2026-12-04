@@ -51,14 +51,12 @@ export function CampusBrand() {
 interface CampusHomeProps {
   currentUser?: AuthUserSession | null;
   onNavigateToDashboard?: () => void;
-  onNavigateToLogin?: () => void;
   onLogout?: () => void;
 }
 
 export function CampusHome({
   currentUser,
   onNavigateToDashboard,
-  onNavigateToLogin,
   onLogout,
 }: CampusHomeProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,12 +149,6 @@ export function CampusHome({
               <a
                 className="campus-button campus-button-outline campus-nav-login"
                 href="/acceso"
-                onClick={(e) => {
-                  if (onNavigateToLogin) {
-                    e.preventDefault();
-                    onNavigateToLogin();
-                  }
-                }}
               >
                 <span>Iniciar sesión</span>
                 <ArrowRight size={16} />
@@ -191,7 +183,7 @@ export function CampusHome({
             </p>
 
             <div className="campus-actions">
-              {currentUser ? (
+              {currentUser && (
                 <button
                   type="button"
                   onClick={onNavigateToDashboard}
@@ -201,33 +193,21 @@ export function CampusHome({
                   <span>Ir a mi Panel Académico</span>
                   <ArrowRight size={18} />
                 </button>
-              ) : (
-                <a
-                  className="campus-button campus-button-lg"
-                  href="/acceso"
-                  onClick={(e) => {
-                    if (onNavigateToLogin) {
-                      e.preventDefault();
-                      onNavigateToLogin();
-                    }
-                  }}
-                >
-                  <span>Iniciar sesión</span>
-                  <ArrowRight size={18} />
-                </a>
               )}
-              <a className="campus-button campus-button-outline campus-button-lg" href="#como-funciona">
+              <a
+                className={`campus-button campus-button-lg ${currentUser ? 'campus-button-outline' : ''}`}
+                href="#como-funciona"
+              >
                 <span>Conoce cómo funciona</span>
                 <ChevronDown size={18} />
               </a>
             </div>
-
             <div className="campus-trust-row">
               <span className="campus-trust-item">
                 <Check size={16} className="campus-check-green" /> 100% Digital y sin papel
               </span>
               <span className="campus-trust-item">
-                <Check size={16} className="campus-check-green" /> Geocerca de aula anti-fraude
+                <Check size={16} className="campus-check-green" /> Código de asistencia con vigencia
               </span>
               <span className="campus-trust-item">
                 <Check size={16} className="campus-check-green" /> Trazabilidad en tiempo real
@@ -251,7 +231,7 @@ export function CampusHome({
               </span>
               <div>
                 <strong>Registro de Asistencia con Código QR Dinámico</strong>
-                <p>Verificación inmediata con geocerca en ambientes SENA</p>
+                <p>Validación del código por sesión</p>
               </div>
             </figcaption>
           </figure>
@@ -309,8 +289,7 @@ export function CampusHome({
                 </div>
                 <h3>Códigos QR Dinámicos</h3>
                 <p>
-                  Cada sesión genera un código QR sincronizado con rotación criptográfica cada 20 a 30 segundos,
-                  impidiendo que los estudiantes compartan capturas de pantalla fuera del salón de clases.
+                  El instructor publica un código QR para su sesión. El código vence después de dos minutos o se invalida cuando el instructor genera otro.
                 </p>
               </div>
 
@@ -318,10 +297,9 @@ export function CampusHome({
                 <div className="campus-pillar-icon campus-icon-green">
                   <ShieldCheck size={26} />
                 </div>
-                <h3>Validación por Geocerca</h3>
+                <h3>Registro por cuenta</h3>
                 <p>
-                  El sistema verifica que la lectura provenga del perímetro físico del aula o campus asignado,
-                  garantizando presencia real y protegiendo la autenticidad de cada registro.
+                  El servidor vincula la asistencia a la cuenta del aprendiz y a la sesión indicada en el código QR.
                 </p>
               </div>
 
@@ -720,18 +698,9 @@ export function CampusHome({
                   <li>
                     <a
                       href="/acceso"
-                      onClick={(e) => {
-                        if (onNavigateToLogin) {
-                          e.preventDefault();
-                          onNavigateToLogin();
-                        }
-                      }}
                     >
                       Portal de Acceso
                     </a>
-                  </li>
-                  <li>
-                    <a href="/admin">Consola Administrativa</a>
                   </li>
                 </ul>
               </div>

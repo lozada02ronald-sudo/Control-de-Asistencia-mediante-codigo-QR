@@ -40,7 +40,6 @@ import {
 interface ModulesAndAiScreenProps {
   sessions: ClassSession[];
   scanLogs: ScanEventLog[];
-  currentToken: string;
   onCreateSession: (newSession: ClassSession) => void;
   onAddLearner: (sessionId: string, learner: Learner) => void;
   onUpdateSessionStatus: (sessionId: string, status: SessionStatus) => void;
@@ -65,7 +64,6 @@ interface BeforeInstallPromptEvent extends Event {
 export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
   sessions,
   scanLogs,
-  currentToken,
   onCreateSession,
   onAddLearner,
   onUpdateSessionStatus,
@@ -122,9 +120,9 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
     sessions.find((s) => s.id === aiSessionId) ?? sessions[0];
 
   const aiGeneratedToken = useMemo(() => {
-    if (!aiSelectedSession) return currentToken;
+    if (!aiSelectedSession) return '';
     return generateRotatingToken(aiSelectedSession.cohortCode, aiSequence);
-  }, [aiSelectedSession, aiSequence, currentToken]);
+  }, [aiSelectedSession, aiSequence]);
 
   const aiQrPayload = useMemo(() => {
     if (!aiSelectedSession) return aiGeneratedToken;
@@ -623,7 +621,7 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
           <div className="lg:col-span-5 glass-panel rounded-2xl p-5 space-y-4">
             <div className="flex items-center gap-2">
               <QrCode className="w-4 h-4 text-emerald-400" />
-              <h2 className="text-sm font-bold text-slate-100">Generador Criptográfico de Código QR</h2>
+              <h2 className="text-sm font-bold text-slate-100">QR de prueba</h2>
             </div>
 
             <div className="space-y-2.5">
@@ -656,6 +654,7 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
 
             <div className="flex flex-col items-center bg-white rounded-2xl p-4">
               <QrMatrix value={aiQrPayload} size={180} />
+              <p className="text-xs text-slate-600">Este código de prueba no registra asistencia.</p>
             </div>
 
             <div className="rounded-xl bg-slate-900 border border-slate-800 p-3 text-xs font-mono-tabular space-y-1">

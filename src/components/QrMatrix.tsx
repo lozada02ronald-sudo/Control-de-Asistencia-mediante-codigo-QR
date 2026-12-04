@@ -29,7 +29,7 @@ export const QrMatrix: React.FC<QrMatrixProps> = ({
     return { count, cells };
   }, [value]);
 
-  const quietZone = 2;
+  const quietZone = 4;
   const viewBoxSize = modules.count + quietZone * 2;
 
   return (
@@ -39,7 +39,7 @@ export const QrMatrix: React.FC<QrMatrixProps> = ({
       viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
       shapeRendering="crispEdges"
       role="img"
-      aria-label={`Dynamic attendance QR token ${value}`}
+      aria-label="Código QR"
       className={`block bg-white ${className}`}
     >
       <rect x={0} y={0} width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />

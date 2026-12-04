@@ -80,6 +80,9 @@ def ensure_sqlite_initialized(db_path: Path = SQLITE_DB_PATH) -> None:
                 id TEXT NOT NULL PRIMARY KEY,
                 nombre TEXT NOT NULL,
                 documento TEXT NULL,
+                ficha TEXT NULL,
+                invitacion_hash TEXT NULL,
+                invitacion_vence TEXT NULL,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 rol TEXT NOT NULL DEFAULT 'APRENDIZ',
@@ -135,12 +138,16 @@ def ensure_sqlite_initialized(db_path: Path = SQLITE_DB_PATH) -> None:
             """
         )
 
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute("PRAGMA table_info(usuarios)")
+        columns = {column[1] for column in cur.fetchall()}
+        for column in ("ficha", "invitacion_hash", "invitacion_vence"):
+            if column not in columns:
+                cur.execute(f"ALTER TABLE usuarios ADD COLUMN {column} TEXT NULL")
+
         cur.execute("SELECT COUNT(*) FROM usuarios")
         if cur.fetchone()[0] == 0:
             today = datetime.date.today().isoformat()
-            exp = (datetime.datetime.now() + datetime.timedelta(minutes=30)).strftime(
-                "%Y-%m-%d %H:%M:%S"
-            )
             admin_pw = _hash_pw("Admin123!")
             inst_pw = _hash_pw("Instructor123!")
             lrn_pw = _hash_pw("Aprendiz123!")
@@ -234,14 +241,6 @@ def ensure_sqlite_initialized(db_path: Path = SQLITE_DB_PATH) -> None:
                         15,
                     ),
                 ],
-            )
-
-            cur.execute(
-                """
-                INSERT INTO codigos_qr (id, sesion_id, token, expira_en, revocado)
-                VALUES (?, ?, ?, ?, 0)
-                """,
-                ("qr-init-2841", "ses-2841", "ACADEQR:COH-2841:TK-882194:SEC-001", exp),
             )
 
             cur.execute(

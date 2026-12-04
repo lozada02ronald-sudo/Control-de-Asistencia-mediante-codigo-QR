@@ -42,6 +42,7 @@ export interface ClassSession {
   title: string;
   department: string;
   instructor: string;
+  instructorId?: string;
   room: string;
   campus: string;
   startTime: string;
@@ -98,6 +99,8 @@ export type AppScreen =
   | 'scanner'
   | 'roster'
   | 'admin'
+  | 'admin-settings'
   | 'my-attendance'
   | 'student-card'
+  | 'my-profile'
   | 'modules';

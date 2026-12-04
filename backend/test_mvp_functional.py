@@ -14,6 +14,7 @@ Ejecuta flujos reales contra FastAPI + persistencia real SQLite (sin mocks):
 
 import os
 import tempfile
+import sqlite3
 from pathlib import Path
 
 # Usar una base SQLite limpia temporal para pruebas deterministas y reproducibles
@@ -46,6 +47,7 @@ def run_functional_mvp_tests() -> None:
             json={
                 "nombre": "Camila Andrea Rojas",
                 "documento": "CC 1.094.552.310",
+                "ficha": "02879654",
                 "email": "camila.rojas@soy.sena.edu.co",
                 "password": "Aprendiz2026!",
                 "rol": "APRENDIZ",
@@ -56,7 +58,65 @@ def run_functional_mvp_tests() -> None:
         assert reg.status_code == 201, reg.text
         aprendiz_token = reg.json()["access_token"]
         aprendiz_id = reg.json()["usuario"]["id"]
+        for role in ("ADMIN", "INSTRUCTOR"):
+            rejected = client.post("/api/auth/register", json={
+                "nombre": "Cuenta no autorizada",
+                "email": f"publico-{role.lower()}@soy.sena.edu.co",
+                "password": "Aprendiz2026!",
+                "rol": role,
+            })
+            assert rejected.status_code == 403, rejected.text
         aprendiz_headers = {"Authorization": f"Bearer {aprendiz_token}"}
+
+        # Perfil propio: la contraseña se confirma para cada operación.
+        profile = client.get("/api/auth/me", headers=aprendiz_headers)
+        assert profile.status_code == 200
+        assert profile.json()["usuario"]["documento"] == "CC 1.094.552.310"
+        assert profile.json()["usuario"]["ficha"] == "02879654"
+        changed = {
+            "nombre": "Camila Andrea Rojas Pérez",
+            "documento": "CC 1.094.552.311",
+            "ficha": "02879655",
+            "email": "camila.rojas.perez@soy.sena.edu.co",
+            "programa": "Desarrollo de software",
+            "sede": "SENA Sede Norte",
+        }
+        payload = {**changed, "password_actual": "Aprendiz2026!"}
+        assert client.put("/api/auth/me", json=payload).status_code == 401
+        assert client.put("/api/auth/me", headers=aprendiz_headers, json=changed).status_code == 422
+        assert client.put(
+            "/api/auth/me", headers=aprendiz_headers, json={**payload, "password_actual": "incorrecta"}
+        ).status_code == 403
+        assert client.put(
+            "/api/auth/me", headers=aprendiz_headers, json={**payload, "rol": "ADMIN"}
+        ).status_code == 422
+        assert client.put(
+            "/api/auth/me", headers=aprendiz_headers, json={**payload, "email": "valeria.gomez@soy.sena.edu.co"}
+        ).status_code == 409
+
+        assert client.put(
+            "/api/auth/me", headers=aprendiz_headers, json={**payload, "ficha": "28ABC"}
+        ).status_code == 422
+        updated = client.put("/api/auth/me", headers=aprendiz_headers, json=payload)
+        assert updated.status_code == 200, updated.text
+        user = updated.json()["usuario"]
+        assert user["id"] == aprendiz_id and user["rol"] == "APRENDIZ"
+        assert "password_hash" not in user and "password_actual" not in user
+        assert all(user[key] == value for key, value in changed.items())
+        assert client.get("/api/auth/me", headers=aprendiz_headers).json()["usuario"] == user
+        assert client.put(
+            "/api/auth/me", headers=aprendiz_headers, json={**changed, "sede": "Cambio sin confirmación"}
+        ).status_code == 422
+
+        reset_without_verification = client.post(
+            "/api/auth/forgot-password", json={"email": changed["email"], "new_password": "Unverified2026!"}
+        )
+        assert reset_without_verification.status_code == 503
+        re_login = client.post("/api/auth/login", json={"email": changed["email"], "password": "Aprendiz2026!"})
+        assert re_login.status_code == 200, re_login.text
+        assert re_login.json()["usuario"]["ficha"] == changed["ficha"]
+        old_client = {key: value for key, value in payload.items() if key != "ficha"}
+        assert client.put("/api/auth/me", headers=aprendiz_headers, json=old_client).json()["usuario"]["ficha"] == changed["ficha"]
 
         # 3. Login Admin + validación /api/auth/me
         login = client.post(
@@ -70,6 +130,14 @@ def run_functional_mvp_tests() -> None:
         me = client.get("/api/auth/me", headers=admin_headers)
         assert me.status_code == 200
         assert me.json()["usuario"]["rol"] == "ADMIN"
+        assert client.put("/api/auth/me", headers=admin_headers, json=payload).status_code == 403
+
+        instructor = client.post("/api/auth/login", json={
+            "email": "m.restrepo@sena.edu.co",
+            "password": "Instructor123!",
+        })
+        assert instructor.status_code == 200, instructor.text
+        instructor_headers = {"Authorization": "Bearer " + instructor.json()["access_token"]}
 
         # 4. Seguridad RBAC: Aprendiz NO puede crear sesiones ni listar todos los usuarios
         forbidden_ses = client.post(
@@ -87,11 +155,55 @@ def run_functional_mvp_tests() -> None:
         forbidden_usr = client.get("/api/usuarios", headers=aprendiz_headers)
         assert forbidden_usr.status_code == 403, forbidden_usr.text
 
+        # Portal privado e invitación de un solo uso.
+        assert client.get("/api/admin/resumen").status_code == 401
+        assert client.get("/api/admin/resumen", headers=instructor_headers).status_code == 403
+        assert client.get("/api/admin/resumen", headers=aprendiz_headers).status_code == 403
+        dash = client.get("/api/admin/resumen", headers=admin_headers)
+        assert dash.status_code == 200, dash.text
+
+        invitation_data = {"nombre": "Instructor Invitado", "email": "invitado@soy.sena.edu.co"}
+        invite_url = "/api/admin/invitaciones"
+        activate_url = "/api/auth/activar-instructor"
+        assert client.post(invite_url, json=invitation_data, headers=aprendiz_headers).status_code == 403
+        first_invite = client.post(invite_url, json=invitation_data, headers=admin_headers)
+        assert first_invite.status_code == 201, first_invite.text
+        token = first_invite.json()["token"]
+        assert first_invite.json()["vence_en"]
+        dash = client.get("/api/admin/resumen", headers=admin_headers)
+        assert any(row["email"] == invitation_data["email"] and not row["activo"] and row["invitacion_vence"] for row in dash.json()["instructores"])
+        assert token not in dash.text
+
+        invite = client.post(invite_url, json=invitation_data, headers=admin_headers)
+        assert invite.status_code == 201, invite.text
+        new_token = invite.json()["token"]
+        password = "InstructorInvitado2026!"
+        assert client.post(activate_url, json={"token": token, "password": password}).status_code == 400
+        assert client.post(activate_url, json={"token": new_token, "password": "12345678"}).status_code == 422
+
+        login_details = {"email": invitation_data["email"], "password": password}
+        assert client.post("/api/auth/login", json=login_details).status_code == 401
+        assert client.post(activate_url, json={"token": new_token, "password": password}).status_code == 200
+        assert client.post(activate_url, json={"token": new_token, "password": password}).status_code == 400
+        login_invited = client.post("/api/auth/login", json=login_details)
+        assert login_invited.status_code == 200
+        invited = login_invited.json()["usuario"]
+        assert invited["rol"] == "INSTRUCTOR"
+        assert client.post(invite_url, json=invitation_data, headers=admin_headers).status_code == 409
+
+        state_url = f"/api/admin/instructores/{invited['id']}/estado"
+        assert client.put(state_url, json={"activo": False}, headers=instructor_headers).status_code == 403
+        assert client.put(state_url, json={"activo": False}, headers=admin_headers).status_code == 200
+        assert client.post("/api/auth/login", json=login_details).status_code == 403
+        assert client.put(state_url, json={"activo": True}, headers=admin_headers).status_code == 200
+        assert client.post("/api/auth/login", json=login_details).status_code == 200
+
         # 5. Ciclo CRUD de Sesión / Ficha SENA
         create_ses = client.post(
             "/api/sesiones",
             headers=admin_headers,
             json={
+                "instructor_id": instructor.json()["usuario"]["id"],
                 "codigo_cohorte": "ADSO-2879654",
                 "nombre": "Arquitectura de Software y Despliegue",
                 "departamento": "Tecnologías de la Información",
@@ -118,15 +230,16 @@ def run_functional_mvp_tests() -> None:
         assert detail_ses.json()["sesion"]["geocerca_metros"] == 75
 
         # 6. Rotación de QR Dinámico + Imagen PNG Pillow
-        rot = client.post(
-            "/api/qr/rotate",
-            headers=admin_headers,
-            json={"sesion_id": sesion_id, "segundos_validez": 60},
-        )
+        payload = {"sesion_id": sesion_id, "segundos_validez": 60}
+        assert client.get(f"/api/qr/active/{sesion_id}", headers=aprendiz_headers).status_code == 404
+        for blocked_headers in (aprendiz_headers, admin_headers):
+            assert client.post("/api/qr/rotate", headers=blocked_headers, json=payload).status_code == 403
+        rot = client.post("/api/qr/rotate", headers=instructor_headers, json=payload)
         assert rot.status_code == 200, rot.text
         live_qr_token = rot.json()["token"]
 
-        active_qr = client.get(f"/api/qr/active/{sesion_id}")
+        assert client.get(f"/api/qr/active/{sesion_id}").status_code == 401
+        active_qr = client.get(f"/api/qr/active/{sesion_id}", headers=aprendiz_headers)
         assert active_qr.status_code == 200, active_qr.text
         assert active_qr.json()["qr"]["token"] == live_qr_token
 
@@ -148,22 +261,25 @@ def run_functional_mvp_tests() -> None:
         scan_ok = client.post(
             "/api/asistencias/scan",
             headers=aprendiz_headers,
-            json={"sesion_id": sesion_id, "token_qr": live_qr_token, "distancia_metros": 18},
+            json={"sesion_id": sesion_id, "token_qr": live_qr_token, "aprendiz_id": "lrn-01"},
         )
         assert scan_ok.status_code == 201, scan_ok.text
         assert scan_ok.json()["verificado"] is True
 
-        # Re-escaneo el mismo día actualiza sin duplicar filas (UNIQUE sesion_id + aprendiz_id + fecha_registro)
+        # Re-escaneo el mismo día conserva el primer registro sin duplicar filas.
         scan_dup = client.post(
             "/api/asistencias/scan",
             headers=aprendiz_headers,
             json={"sesion_id": sesion_id, "token_qr": live_qr_token, "distancia_metros": 10},
         )
         assert scan_dup.status_code == 201, scan_dup.text
+        assert scan_dup.json()["distancia_metros"] is None
+        assert "Ya tienes un registro" in scan_dup.json()["mensaje"]
 
         att_list = client.get(f"/api/asistencias?sesion_id={sesion_id}", headers=admin_headers)
         assert att_list.status_code == 200
         assert att_list.json()["total"] == 1
+        assert att_list.json()["asistencias"][0]["aprendiz_id"] == aprendiz_id
         att_id = att_list.json()["asistencias"][0]["id"]
 
         # Instructor/Admin override manual a EXCUSA
@@ -179,8 +295,14 @@ def run_functional_mvp_tests() -> None:
         assert resumen.json()["metricas"]["excusas"] == 1
 
         # 8. Registro directo desde enlace QR móvil
+        direct_without_auth = client.post(
+            "/api/attendance/register",
+            json={"session_id": sesion_id, "learner_id": aprendiz_id, "token_used": live_qr_token},
+        )
+        assert direct_without_auth.status_code == 401
         direct = client.post(
             "/api/attendance/register",
+            headers=aprendiz_headers,
             json={
                 "session_id": sesion_id,
                 "cohort_code": "ADSO-2879654",
@@ -195,6 +317,23 @@ def run_functional_mvp_tests() -> None:
         )
         assert direct.status_code == 201, direct.text
         assert direct.json()["ok"] is True
+        assert direct.json()["estado"] == "EXCUSA"
+
+        renewed = client.post("/api/qr/rotate", headers=instructor_headers, json=payload)
+        assert renewed.status_code == 200, renewed.text
+        old_qr = client.post("/api/asistencias/scan", headers=aprendiz_headers, json={
+            "sesion_id": sesion_id, "token_qr": live_qr_token,
+        })
+        assert old_qr.status_code == 400, old_qr.text
+
+        replacement_token = renewed.json()["token"]
+        with sqlite3.connect(_TMP_DB) as db:
+            db.execute("UPDATE codigos_qr SET expira_en = ? WHERE token = ?", ("2000-01-01 00:00:00", replacement_token))
+        expired = client.post("/api/asistencias/scan", headers=aprendiz_headers, json={
+            "sesion_id": sesion_id, "token_qr": replacement_token,
+        })
+        assert expired.status_code == 400, expired.text
+        assert client.get(f"/api/qr/active/{sesion_id}", headers=aprendiz_headers).status_code == 404
 
         # Cierre de sesión bloquea nuevos escaneos
         close_ses = client.delete(f"/api/sesiones/{sesion_id}", headers=admin_headers)
@@ -208,9 +347,10 @@ def run_functional_mvp_tests() -> None:
 
         # 9. Entrega SPA en producción cuando existe ../dist/index.html
         if (backend_app.FRONTEND_DIST / "index.html").exists():
-            spa_root = client.get("/")
-            assert spa_root.status_code == 200
-            assert "AcadeQR" in spa_root.text
+            for route in ("/", "/admin", "/activar-instructor"):
+                spa_root = client.get(route)
+                assert spa_root.status_code == 200
+                assert "AcadeQR" in spa_root.text
 
         print("PRUEBAS FUNCIONALES END-TO-END DEL MVP APROBADAS (9/9 escenarios OK)")
     finally:

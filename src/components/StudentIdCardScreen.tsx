@@ -75,7 +75,7 @@ export const StudentIdCardScreen: React.FC<StudentIdCardScreenProps> = ({
   const programName =
     currentUser.programName || enrolledSession?.title || 'Programa Técnico Institucional';
   const campusName = currentUser.campus || enrolledSession?.campus || 'Sede Principal';
-  const cohortCode = enrolledSession?.cohortCode || 'COH-2026';
+  const cohortCode = currentUser.ficha || enrolledSession?.cohortCode || 'Sin registrar';
   const documentId = currentUser.nationalId || 'CC 1.000.000.000';
   const currentYear = new Date().getFullYear();
 

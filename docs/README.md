@@ -63,19 +63,25 @@ Control-de-Asistencia-mediante-codigo-QR/
 
 ## 4. Puesta en Marcha Rápida
 
-### Backend
-```bash
-cd backend
-cp .env.example .env
-npm install
-npx prisma generate
-npx prisma migrate dev --name init
-npm run dev
+Desde una terminal de Antigravity en la raíz del proyecto:
+
+```powershell
+npm.cmd run dev
 ```
 
-### Frontend
-```bash
-npm install
-npm run dev
+Este comando utiliza el Python de `backend/.venv` cuando está disponible, inicia
+la API en `127.0.0.1:4180` y abre el servidor de desarrollo en el puerto que
+Vite indique. Usa la URL que aparece como **Local** en la terminal. Windows
+también permite arrancarlo con `INICIAR_PROYECTO_COMPLETO.bat`.
+
+Si estás preparando el proyecto en otro equipo, instala las dependencias antes de iniciarlo:
+
+```powershell
+npm.cmd install
+python -m venv backend/.venv
+backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
 ```
 
+La API usa la base `acadeqr_db` de MySQL cuando está disponible. Si MySQL no
+responde, utiliza SQLite. Para trabajar con otra instancia de la API, define
+`VITE_API_TARGET` con su URL antes de ejecutar el comando.

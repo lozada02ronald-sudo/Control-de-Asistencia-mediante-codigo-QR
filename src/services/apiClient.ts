@@ -98,12 +98,48 @@ export interface ApiUser {
   id: string;
   nombre: string;
   documento?: string | null;
+  ficha?: string | null;
   email: string;
   rol: 'ADMIN' | 'INSTRUCTOR' | 'APRENDIZ';
   programa?: string | null;
   sede?: string | null;
   activo?: number | boolean;
   creado_en?: string;
+}
+
+export interface LearnerProfileUpdate {
+  nombre: string;
+  documento: string | null;
+  ficha: string | null;
+  email: string;
+  programa: string | null;
+  sede: string | null;
+  password_actual: string;
+}
+
+export interface AdminInstructor {
+  id: string;
+  nombre: string;
+  email: string;
+  activo: boolean | number;
+  invitacion_vence: string | null;
+}
+
+export interface AdminDashboard {
+  metricas: {
+    aprendices: number;
+    instructores: number;
+    sesiones_activas: number;
+    asistencias_hoy: number;
+  };
+  instructores: AdminInstructor[];
+  asistencias_recientes: {
+    id: string;
+    aprendiz: string;
+    sesion: string;
+    estado: string;
+    registrado_en: string;
+  }[];
 }
 
 export interface ApiSessionRow {
@@ -168,6 +204,7 @@ export interface UpdateSessionPayload {
 export interface CreateUserPayload {
   nombre: string;
   documento?: string;
+  ficha?: string;
   email: string;
   password: string;
   rol: 'ADMIN' | 'INSTRUCTOR' | 'APRENDIZ';
@@ -262,6 +299,7 @@ export function mapApiSessionToClassSession(
     title: row.nombre,
     department: row.departamento || 'Formación Académica',
     instructor: row.instructor_nombre || 'Instructor Asignado',
+    instructorId: row.instructor_id ?? undefined,
     room: row.aula,
     campus: row.sede,
     startTime: formatTime(row.hora_inicio, '08:00'),
@@ -287,6 +325,13 @@ export const apiClient = {
 
   auth: {
     me: () => requestJson<{ usuario: ApiUser }>('/api/auth/me', { method: 'GET' }, true),
+    activateInstructor: (token: string, password: string) =>
+      requestJson<{ mensaje: string }>('/api/auth/activar-instructor', {
+        method: 'POST',
+        body: JSON.stringify({ token, password }),
+      }, false),
+    updateMe: (data: LearnerProfileUpdate) =>
+      requestJson<{ usuario: ApiUser }>('/api/auth/me', { method: 'PUT', body: JSON.stringify(data) }, true),
     login: (email: string, password: string) =>
       requestJson<{ access_token: string; usuario: ApiUser }>(
         '/api/auth/login',
@@ -326,7 +371,7 @@ export const apiClient = {
         true
       ),
     create: (payload: CreateSessionPayload) =>
-      requestJson<{ mensaje: string; sesion_id: string; token_inicial: string }>(
+      requestJson<{ mensaje: string; sesion_id: string }>(
         '/api/sesiones',
         {
           method: 'POST',
@@ -368,7 +413,7 @@ export const apiClient = {
       requestJson<{ qr: { token: string; expira_en: string; revocado: number } | null }>(
         `/api/qr/active/${encodeURIComponent(sesionId)}`,
         { method: 'GET' },
-        false
+        true
       ),
   },
 
@@ -376,13 +421,14 @@ export const apiClient = {
     scan: (payload: {
       sesion_id: string;
       token_qr: string;
-      distancia_metros: number;
+      distancia_metros?: number;
       aprendiz_id?: string;
     }) =>
       requestJson<{
         mensaje: string;
         estado: string;
         firma_token: string;
+        fecha: string;
       }>(
         '/api/asistencias/scan',
         {
@@ -414,6 +460,20 @@ export const apiClient = {
           porcentaje_asistencia: number;
         };
       }>(`/api/asistencias/resumen/${encodeURIComponent(sesionId)}`, { method: 'GET' }, true),
+  },
+
+  admin: {
+    dashboard: () => requestJson<AdminDashboard>('/api/admin/resumen'),
+    inviteInstructor: (nombre: string, email: string) =>
+      requestJson<{ token: string; vence_en: string }>('/api/admin/invitaciones', {
+        method: 'POST',
+        body: JSON.stringify({ nombre, email }),
+      }),
+    setInstructorStatus: (id: string, activo: boolean) =>
+      requestJson<{ activo: boolean }>(`/api/admin/instructores/${encodeURIComponent(id)}/estado`, {
+        method: 'PUT',
+        body: JSON.stringify({ activo }),
+      }),
   },
 
   users: {

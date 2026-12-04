@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   QrCode,
-  ScanLine,
   Users,
   Search,
   Plus,
@@ -23,7 +22,6 @@ import { SessionField, validateSessionForm } from '../utils/validators';
 interface OverviewScreenProps {
   sessions: ClassSession[];
   onSelectSessionForProjector: (sessionId: string) => void;
-  onSelectSessionForScanner: (sessionId: string) => void;
   onSelectSessionForRoster: (sessionId: string) => void;
   onCreateSession: (newSession: ClassSession) => void;
   onUpdateSessionStatus?: (sessionId: string, status: SessionStatus) => void;
@@ -33,7 +31,6 @@ interface OverviewScreenProps {
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   sessions,
   onSelectSessionForProjector,
-  onSelectSessionForScanner,
   onSelectSessionForRoster,
   onCreateSession,
   onUpdateSessionStatus,
@@ -505,15 +502,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                   >
                     <QrCode className="w-4 h-4 shrink-0" />
                     <span>{session.status === SessionStatus.LIVE ? 'Proyectar QR' : 'Abrir Proyector'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onSelectSessionForScanner(session.id)}
-                    className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#00324d] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <ScanLine className="w-3.5 h-3.5 text-[#236900]" />
-                    <span>Escanear</span>
                   </button>
 
                   <button

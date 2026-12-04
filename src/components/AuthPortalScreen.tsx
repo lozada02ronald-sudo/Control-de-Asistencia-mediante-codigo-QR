@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Building2,
   Camera,
   Eye,
   EyeOff,
@@ -16,6 +15,7 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
+import { ApiError, apiClient, setStoredJwtToken } from '../services/apiClient';
 import type { ClassSession } from '../types/attendance';
 import {
   getUserAvatar,
@@ -28,6 +28,7 @@ export interface AuthUserSession {
   name: string;
   email: string;
   nationalId?: string;
+  ficha?: string;
   role: 'APRENDIZ' | 'INSTRUCTOR' | 'ADMIN';
   companyName?: string;
   programId?: string;
@@ -41,13 +42,6 @@ interface AuthPortalScreenProps {
   sessions?: ClassSession[];
   onAuthenticated: (user: AuthUserSession) => void;
 }
-
-const COMPANIES = [
-  'SERVICIO NACIONAL DE APRENDIZAJE — SENA',
-  'SENA · CENTRO DE SERVICIOS Y GESTIÓN EMPRESARIAL',
-  'SENA · CENTRO DE DISEÑO E INNOVACIÓN TECNOLÓGICA',
-  'SENA · CENTRO DE ELECTRICIDAD Y AUTOMATIZACIÓN INDUSTRIAL',
-];
 
 const USERS_STORAGE_KEY = 'acadeqr_registered_users_v1';
 const LOCKOUT_STORAGE_KEY = 'acadeqr_auth_lockout_v1';
@@ -206,11 +200,10 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   // Login / Register fields
   const [fullName, setFullName] = useState('');
   const [nationalId, setNationalId] = useState('');
+  const [ficha, setFicha] = useState('');
   const [email, setEmail] = useState(rememberedEmail);
   const [password, setPassword] = useState('');
-  const [publicRole, setPublicRole] = useState<'APRENDIZ' | 'INSTRUCTOR'>('APRENDIZ');
   const [selectedProgramId, setSelectedProgramId] = useState<string>(sessions[0]?.id ?? '');
-  const [companyName, setCompanyName] = useState(COMPANIES[0]);
   const [avatarPreview, setAvatarPreview] = useState<string | undefined>(undefined);
 
   const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -307,6 +300,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       const accounts = loadAccounts();
 
       if (mode === 'register') {
+        if (isAdminPortal) return;
         if (fullName.trim().length < 3) {
           setError('Ingresa tu nombre completo (mínimo 3 caracteres).');
           return;
@@ -324,63 +318,51 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         const chosenSession =
           sessions.find((s) => s.id === selectedProgramId) ?? sessions[0];
 
-        // Register in live MySQL REST API backend
+        if (new TextEncoder().encode(password).length > 72) {
+          setError('La contraseña admite hasta 72 bytes. Usa una clave más corta.');
+          return;
+        }
+
         try {
-          const apiRes = await fetch('/api/auth/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              nombre: fullName.trim(),
-              documento: nationalId.trim() || undefined,
-              email: normalizedEmail,
-              password,
-              rol: isAdminPortal ? 'ADMIN' : publicRole,
-              programa: chosenSession?.title,
-              sede: chosenSession?.campus,
-            }),
+          const data = await apiClient.auth.register({
+            nombre: fullName.trim(),
+            documento: nationalId.trim() || undefined,
+            ficha: ficha.trim(),
+            email: normalizedEmail,
+            password,
+            rol: 'APRENDIZ',
+            programa: chosenSession?.title,
+            sede: chosenSession?.campus,
           });
-          if (apiRes.ok) {
-            const apiData = await apiRes.json();
-            if (apiData.access_token) {
-              localStorage.setItem('acadeqr_jwt_token', apiData.access_token);
-            }
+          if (!data.access_token || !data.usuario) {
+            setError('No se recibió la respuesta del servidor de cuentas.');
+            return;
           }
-        } catch {
-          // Offline fallback
-        }
 
-        const passwordHash = await hashPasswordClient(password);
-        if (avatarPreview) {
-          saveUserAvatar(normalizedEmail, avatarPreview);
+          setStoredJwtToken(data.access_token);
+          const user = data.usuario;
+          completeLogin({
+            id: user.id,
+            name: user.nombre,
+            email: user.email,
+            nationalId: user.documento ?? undefined,
+            ficha: user.ficha ?? undefined,
+            role: user.rol,
+            programId: chosenSession?.id,
+            programName: user.programa ?? undefined,
+            campus: user.sede ?? undefined,
+          });
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 422) {
+            setError('Revisa el correo y los demás datos del formulario.');
+          } else if (error instanceof ApiError && [400, 403, 409].includes(error.status)) {
+            setError(error.detail);
+          } else if (error instanceof ApiError && error.status === 500) {
+            setError('El servidor respondió, pero no pudo guardar la cuenta. Revisa el error en la terminal de AcadeQR.');
+          } else {
+            setError('No se pudo conectar con el servidor de cuentas. Inicia AcadeQR con npm.cmd run dev.');
+          }
         }
-        const newAccount: StoredAccount = isAdminPortal
-          ? {
-              id: `adm-${Date.now().toString().slice(-5)}`,
-              name: fullName.trim(),
-              email: normalizedEmail,
-              role: 'ADMIN',
-              companyName,
-              avatarUrl: avatarPreview,
-              passwordHash,
-            }
-          : {
-              id: `usr-${Date.now().toString().slice(-5)}`,
-              name: fullName.trim(),
-              email: normalizedEmail,
-              nationalId:
-                nationalId.trim() || `CC ${Math.floor(1000000000 + Math.random() * 89999999)}`,
-              role: publicRole,
-              programId: chosenSession?.id,
-              programName: chosenSession?.title,
-              campus: chosenSession?.campus,
-              avatarUrl: avatarPreview,
-              passwordHash,
-            };
-        saveAccounts([...accounts, newAccount]);
-        saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
-
-        const { passwordHash: _, password: __, ...sessionUser } = newAccount;
-        onAuthenticated(sessionUser);
         return;
       }
 
@@ -397,68 +379,53 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         if (apiRes.ok) {
           const apiData = await apiRes.json();
           if (apiData.access_token && apiData.usuario) {
-            localStorage.setItem('acadeqr_jwt_token', apiData.access_token);
             const user = apiData.usuario;
             if (isAdminPortal && user.rol !== 'ADMIN') {
               registerFailedAttempt();
               return;
             }
+            setStoredJwtToken(apiData.access_token);
             saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
             completeLogin({
               id: user.id,
               name: user.nombre,
               email: user.email,
               role: user.rol,
-              programName: user.programa,
-              campus: user.sede,
-              companyName: isAdminPortal ? companyName : undefined,
+              nationalId: user.documento ?? undefined,
+              ficha: user.ficha ?? undefined,
+              programName: user.programa ?? undefined,
+              campus: user.sede ?? undefined,
             });
             return;
           }
         }
+        if (isAdminPortal) {
+          registerFailedAttempt();
+          return;
+        }
       } catch {
-        // Backend offline, fallback to client accounts
+        if (isAdminPortal) {
+          setError('El servidor de cuentas no está disponible.');
+          return;
+        }
       }
 
       // Login flow with anti-enumeration & salted hash verification (fallback)
       const existing = accounts.find((acc) => acc.email === normalizedEmail);
       if (existing) {
         const valid = await verifyStoredPassword(password, existing);
-        if (!valid || (isAdminPortal && existing.role !== 'ADMIN')) {
+        if (!valid || existing.role === 'ADMIN') {
           registerFailedAttempt();
           return;
         }
         saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
         const { passwordHash: _, password: __, ...sessionUser } = existing;
-        completeLogin({
-          ...sessionUser,
-          companyName: isAdminPortal ? companyName : sessionUser.companyName,
-        });
+        setStoredJwtToken(null);
+        completeLogin(sessionUser);
         return;
       }
 
-      // First-time credential login requires >= 6 chars to prevent empty/weak probing
-      if (password.length < 6) {
-        registerFailedAttempt();
-        return;
-      }
-
-      const passwordHash = await hashPasswordClient(password);
-      const created: StoredAccount = {
-        id: `usr-${Date.now().toString().slice(-5)}`,
-        name: isAdminPortal
-          ? `Admin · ${normalizedEmail.split('@')[0]}`
-          : normalizedEmail.split('@')[0],
-        email: normalizedEmail,
-        role: isAdminPortal ? 'ADMIN' : publicRole,
-        companyName: isAdminPortal ? companyName : undefined,
-        passwordHash,
-      };
-      saveAccounts([...accounts, created]);
-      saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
-
-      const { passwordHash: _, ...sessionUser } = created;
-      completeLogin(sessionUser);
+      registerFailedAttempt();
     } catch {
       setError('Ocurrió un error al procesar el acceso. Intenta nuevamente.');
     }
@@ -475,28 +442,17 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       return;
     }
 
-    const accounts = loadAccounts();
-    const exists = accounts.some((a) => a.email === normalized);
+    if (!loadAccounts().some((account) => account.email === normalized)) {
+      setError('Para recuperar una cuenta del servidor, solicita ayuda a administración.');
+      return;
+    }
 
-    // Generate 6-digit crypto-random OTP (valid 5 min)
     const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
     setGeneratedOtp(code);
     setOtpExpiresAt(Date.now() + 5 * 60 * 1000);
     setOtpAttempts(0);
     setOtpSent(true);
-
-    // Also notify backend Redis OTP endpoint if available
-    fetch('/api/auth/forgot-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: normalized }),
-    }).catch(() => {});
-
-    setNotice(
-      exists
-        ? `Código OTP generado (válido 5 min): ${code} — Úsalo abajo para restablecer tu contraseña.`
-        : `Si el correo ${maskEmail(normalized)} está registrado, recibirás un código OTP. (Demo OTP: ${code})`
-    );
+    setNotice('Código de recuperación de la cuenta local (válido por 5 min): ' + code);
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
@@ -532,25 +488,16 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
     const normalized = recoverEmail.trim().toLowerCase();
     const accounts = loadAccounts();
     const idx = accounts.findIndex((a) => a.email === normalized);
-    const passwordHash = await hashPasswordClient(newPassword);
-
-    if (idx >= 0) {
-      const updated = [...accounts];
-      const { password: _, ...rest } = updated[idx];
-      updated[idx] = { ...rest, passwordHash };
-      saveAccounts(updated);
-    } else {
-      saveAccounts([
-        ...accounts,
-        {
-          id: `usr-${Date.now().toString().slice(-5)}`,
-          name: normalized.split('@')[0],
-          email: normalized,
-          role: isAdminPortal ? 'ADMIN' : 'APRENDIZ',
-          passwordHash,
-        },
-      ]);
+    if (idx < 0) {
+      setError('No se encontró la cuenta local.');
+      return;
     }
+
+    const passwordHash = await hashPasswordClient(newPassword);
+    const updated = [...accounts];
+    const { password: _, ...rest } = updated[idx];
+    updated[idx] = { ...rest, passwordHash };
+    saveAccounts(updated);
 
     saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
     setOtpSent(false);
@@ -588,17 +535,8 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
     setFoundHint({ maskedEmail: maskEmail(match.email), role: match.role });
   };
 
-  const handleQuickDemo = (role: 'APRENDIZ' | 'INSTRUCTOR' | 'ADMIN') => {
-    if (role === 'ADMIN') {
-      onAuthenticated({
-        id: 'admin-demo-01',
-        name: 'Dr. Hernando Caldas',
-        email: 'admin@empresa.edu',
-        role: 'ADMIN',
-        companyName,
-      });
-      return;
-    }
+  const handleQuickDemo = (role: 'APRENDIZ' | 'INSTRUCTOR') => {
+    setStoredJwtToken(null);
     if (role === 'INSTRUCTOR') {
       const first = sessions[0];
       onAuthenticated({
@@ -626,8 +564,8 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   };
 
   return (
-    <div className="campus-auth-layout">
-      <figure className="campus-auth-photo">
+    <div className={isAdminPortal ? "mx-auto max-w-md" : "campus-auth-layout"}>
+      {!isAdminPortal && <figure className="campus-auth-photo">
         <img
           src="/images/hero-classroom.webp"
           alt="Ambiente de formación SENA para el registro de asistencia"
@@ -650,7 +588,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             </span>
           </div>
         </figcaption>
-      </figure>
+      </figure>}
 
       <section
         id="acceso"
@@ -660,26 +598,26 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         <div className="space-y-1.5">
           <div className="campus-auth-badge">
             <QrCode size={16} />
-            <span>Portal Institucional</span>
+            <span>{isAdminPortal ? 'Acceso privado' : 'Portal Institucional'}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#142B49] tracking-tight">
             {mode === 'recover'
               ? 'Recupera tu acceso'
               : mode === 'register'
               ? 'Crea tu cuenta institucional'
-              : 'Iniciar sesión'}
+              : isAdminPortal ? 'Administración' : 'Iniciar sesión'}
           </h1>
           <p className="text-sm text-slate-500">
             {mode === 'recover'
               ? 'Restablece tu contraseña con tu código institucional.'
               : mode === 'register'
               ? 'Regístrate con tu documento y programa académico.'
-              : 'Ingresa para registrar o gestionar la asistencia a tus clases.'}
+              : isAdminPortal ? 'Ingresa con tu cuenta de administrador de AcadeQR.' : 'Ingresa para registrar o gestionar la asistencia a tus clases.'}
           </p>
         </div>
 
         {/* Mode Switch */}
-        {mode !== 'recover' && (
+        {!isAdminPortal && mode !== 'recover' && (
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
             <button
               type="button"
@@ -898,31 +836,6 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         ) : (
           /* Auth Form */
           <form onSubmit={handleSubmit} className="space-y-4">
-            {isAdminPortal && (
-              <div className="space-y-1.5">
-                <label htmlFor="admin-company" className="block text-sm font-semibold text-slate-300">
-                  Empresa / Institución
-                </label>
-                <div className="relative">
-                  <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <select
-                    id="admin-company"
-                    name="organization"
-                    autoComplete="organization"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    className="modern-input w-full pl-10 text-xs font-semibold"
-                  >
-                    {COMPANIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
             {mode === 'register' && (
               <>
                 <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
@@ -979,44 +892,45 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
             {!isAdminPortal && mode === 'register' && (
               <>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label htmlFor="auth-doc" className="block text-sm font-semibold text-slate-300">
-                      Documento
-                    </label>
-                    <input
-                      id="auth-doc"
-                      name="nationalId"
-                      type="text"
-                      enterKeyHint="next"
-                      value={nationalId}
-                      onChange={(e) => setNationalId(e.target.value)}
-                      placeholder="CC 1.095.442"
-                      className="modern-input w-full text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="auth-role" className="block text-sm font-semibold text-slate-300">
-                      Rol
-                    </label>
-                    <select
-                      id="auth-role"
-                      value={publicRole}
-                      onChange={(e) => setPublicRole(e.target.value as 'APRENDIZ' | 'INSTRUCTOR')}
-                      className="modern-input w-full text-xs font-semibold"
-                    >
-                      <option value="APRENDIZ">Aprendiz</option>
-                      <option value="INSTRUCTOR">Instructor / Docente</option>
-                    </select>
-                  </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-doc" className="block text-sm font-semibold text-slate-300">
+                    Documento
+                  </label>
+                  <input
+                    id="auth-doc"
+                    name="nationalId"
+                    type="text"
+                    enterKeyHint="next"
+                    value={nationalId}
+                    onChange={(e) => setNationalId(e.target.value)}
+                    placeholder="CC 1.095.442"
+                    className="modern-input w-full text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-ficha" className="block text-sm font-semibold text-slate-300">
+                    Número de ficha
+                  </label>
+                  <input
+                    id="auth-ficha"
+                    name="ficha"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{1,20}"
+                    maxLength={20}
+                    required
+                    value={ficha}
+                    onChange={(event) => setFicha(event.target.value)}
+                    placeholder="Ej. 2879654"
+                    className="modern-input w-full text-sm"
+                  />
                 </div>
 
                 {sessions.length > 0 && (
                   <div className="space-y-1.5">
                     <label htmlFor="auth-program" className="block text-sm font-semibold text-slate-300">
-                      {publicRole === 'INSTRUCTOR'
-                        ? 'Carrera / Programa que dictas (y Sede)'
-                        : 'Carrera / Programa que vas a estudiar (y Sede)'}
+                      Programa y sede
                     </label>
                     <div className="relative">
                       <GraduationCap className="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1066,7 +980,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 <label htmlFor="auth-password" className="block text-sm font-semibold text-slate-300">
                   Contraseña
                 </label>
-                {mode === 'login' && (
+                {!isAdminPortal && mode === 'login' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1139,7 +1053,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         )}
 
         {/* Quick Demo Access */}
-        {mode !== 'recover' && (
+        {!isAdminPortal && mode !== 'recover' && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5">
             <p className="text-[11px] text-center text-slate-500 uppercase tracking-wider font-bold">
               Acceso rápido a perfiles de prueba
@@ -1164,16 +1078,6 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 <User className="size-4 text-[#00324d]" />
                 <strong>Instructor</strong>
                 <span>Ing. Restrepo</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickDemo('ADMIN')}
-                className="campus-demo-role-btn"
-                title="Ingresar como administrador de prueba"
-              >
-                <ShieldCheck className="size-4 text-[#142B49]" />
-                <strong>Admin</strong>
-                <span>Dr. Caldas</span>
               </button>
             </div>
             <div className="pt-2 text-center">

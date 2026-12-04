@@ -54,6 +54,9 @@ def initialize_database():
                 `id` VARCHAR(36) NOT NULL PRIMARY KEY,
                 `nombre` VARCHAR(120) NOT NULL,
                 `documento` VARCHAR(40) NULL,
+                `ficha` VARCHAR(20) NULL,
+                `invitacion_hash` CHAR(64) NULL,
+                `invitacion_vence` DATETIME NULL,
                 `email` VARCHAR(160) NOT NULL UNIQUE,
                 `password_hash` VARCHAR(255) NOT NULL,
                 `rol` ENUM('ADMIN', 'INSTRUCTOR', 'APRENDIZ') NOT NULL DEFAULT 'APRENDIZ',
@@ -280,19 +283,6 @@ def initialize_database():
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
                 """,
                 sessions_seed,
-            )
-
-            # Tokens QR iniciales
-            now = datetime.datetime.now()
-            expires = now + datetime.timedelta(minutes=30)
-            cursor.execute(
-                """
-                INSERT INTO `codigos_qr` (`id`, `sesion_id`, `token`, `expira_en`, `revocado`)
-                VALUES 
-                ('qr-001', 'ses-2841', 'ACADEQR:COH-2841:TK-882194:SEC-104', %s, 0),
-                ('qr-002', 'ses-3109', 'ACADEQR:COH-3109:TK-551029:SEC-072', %s, 0);
-                """,
-                (expires, expires),
             )
 
             # Asistencias de ejemplo

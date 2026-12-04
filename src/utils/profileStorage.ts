@@ -108,6 +108,7 @@ export interface CookieUserPayload {
   email: string;
   role: 'APRENDIZ' | 'INSTRUCTOR' | 'ADMIN';
   nationalId?: string;
+  ficha?: string;
   programId?: string;
   programName?: string;
   campus?: string;
@@ -120,6 +121,7 @@ export function persistAuthCookies(user: CookieUserPayload, jwtToken?: string | 
     email: user.email,
     role: user.role,
     nationalId: user.nationalId,
+    ficha: user.ficha,
     programId: user.programId,
     programName: user.programName,
     campus: user.campus,

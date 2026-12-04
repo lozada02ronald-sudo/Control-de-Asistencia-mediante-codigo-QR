@@ -59,12 +59,28 @@ def run_tests():
     assert res.status_code == 200, f"Error al listar sesiones: {res.text}"
     sessions_data = res.json()
     print(f"    Total sesiones en base de datos: {sessions_data['total']}")
-    session_id = sessions_data["sesiones"][0]["id"]
+    instructor = client.post("/api/auth/login", json={
+        "email": "mateo.restrepo@sena.edu.co",
+        "password": "123456",
+    })
+    assert instructor.status_code == 200, instructor.text
+    instructor_headers = {"Authorization": f"Bearer {instructor.json()['access_token']}"}
+    owner_id = instructor.json()["usuario"]["id"]
+    session_id = next(
+        session["id"] for session in sessions_data["sesiones"]
+        if session["activa"] and session["instructor_id"] == owner_id
+    )
+    learner = client.post("/api/auth/login", json={
+        "email": "camila.mendoza@soy.sena.edu.co",
+        "password": "123456",
+    })
+    assert learner.status_code == 200, learner.text
+    learner_headers = {"Authorization": f"Bearer {learner.json()['access_token']}"}
     print(f"    Sesión de prueba seleccionada: {session_id}")
 
     # 6. Test QR Rotate
     print(f"\n[6] Probando POST /api/qr/rotate para sesión {session_id}...")
-    res = client.post("/api/qr/rotate", json={"sesion_id": session_id, "segundos_validez": 45}, headers=headers)
+    res = client.post("/api/qr/rotate", json={"sesion_id": session_id, "segundos_validez": 45}, headers=instructor_headers)
     assert res.status_code == 200, f"Error al rotar QR: {res.text}"
     rotate_data = res.json()
     new_token = rotate_data["token"]
@@ -72,7 +88,7 @@ def run_tests():
 
     # 7. Test QR Active
     print(f"\n[7] Probando GET /api/qr/active/{session_id}...")
-    res = client.get(f"/api/qr/active/{session_id}")
+    res = client.get(f"/api/qr/active/{session_id}", headers=learner_headers)
     assert res.status_code == 200, f"Error al consultar QR activo: {res.text}"
     active_data = res.json()
     print(f"    Token activo confirmado: {active_data['qr']['token']}")
@@ -98,9 +114,8 @@ def run_tests():
         "sesion_id": session_id,
         "token_qr": new_token,
         "distancia_metros": 14,
-        "aprendiz_id": "lrn-01"
     }
-    res = client.post("/api/asistencias/scan", json=scan_payload, headers=headers)
+    res = client.post("/api/asistencias/scan", json=scan_payload, headers=learner_headers)
     assert res.status_code == 201, f"Error en escaneo: {res.text}"
     scan_res = res.json()
     print(f"    Resultado: {scan_res['mensaje']}")

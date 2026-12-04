@@ -87,10 +87,10 @@ class FakeCursor:
         elif "from codigos_qr where sesion_id = %s and token = %s" in q:
             sid, tok = params
             self._one = next(
-                (qr for qr in self.state["codigos_qr"] if qr["sesion_id"] == sid and qr["token"] == tok),
+                (qr for qr in self.state["codigos_qr"] if qr["sesion_id"] == sid and qr["token"] == tok and not qr["revocado"] and qr["expira_en"] > datetime.datetime.now()),
                 None,
             )
-        elif "from codigos_qr where sesion_id = %s and revocado = 0" in q:
+        elif "from codigos_qr q join sesiones" in q:
             sid = params[0]
             now = datetime.datetime.now()
             matches = [
@@ -113,6 +113,13 @@ class FakeCursor:
                     "nota": nota,
                     "registrado_en": f"{fecha_reg}T08:05:00",
                 }
+            )
+        elif "from asistencias where sesion_id = %s and aprendiz_id = %s" in q:
+            sid, learner_id, _ = params
+            self._one = next(
+                (record for record in self.state["asistencias"]
+                 if record["sesion_id"] == sid and record["aprendiz_id"] == learner_id),
+                None,
             )
         elif "from asistencias a left join usuarios u" in q:
             sid = params[0]
@@ -186,6 +193,13 @@ def run_integration_suite():
         "asistencias": [],
     }
 
+    state["usuarios"].append({
+        **state["usuarios"][0],
+        "id": "inst-01",
+        "email": "instructor@sena.edu.co",
+        "rol": "INSTRUCTOR",
+    })
+
     with patch.object(backend_app, "get_db_connection", side_effect=lambda: FakeConn(state)):
         client = TestClient(backend_app.app)
 
@@ -208,11 +222,19 @@ def run_integration_suite():
         assert r.status_code == 200
         assert r.json()["usuario"]["rol"] == "ADMIN"
 
+        instructor = client.post("/api/auth/login", json={"email": "instructor@sena.edu.co", "password": "Admin123!"})
+        assert instructor.status_code == 200, instructor.text
+        instructor_headers = {"Authorization": "Bearer " + instructor.json()["access_token"]}
+        learner = client.post("/api/auth/login", json={"email": "estefania@soy.sena.edu.co", "password": "Admin123!"})
+        assert learner.status_code == 200, learner.text
+        learner_headers = {"Authorization": "Bearer " + learner.json()["access_token"]}
+
         # 4. Create session + rotate QR + active QR + PNG generation
         r = client.post(
             "/api/sesiones",
             headers=headers,
             json={
+                "instructor_id": "inst-01",
                 "codigo_cohorte": "COH-5120",
                 "nombre": "Control PLC",
                 "departamento": "Automatización",
@@ -227,11 +249,11 @@ def run_integration_suite():
         assert r.status_code == 201, r.text
         ses_id = r.json()["sesion_id"]
 
-        r = client.post("/api/qr/rotate", headers=headers, json={"sesion_id": ses_id, "segundos_validez": 45})
+        r = client.post("/api/qr/rotate", headers=instructor_headers, json={"sesion_id": ses_id, "segundos_validez": 45})
         assert r.status_code == 200, r.text
         qr_token = r.json()["token"]
 
-        r = client.get(f"/api/qr/active/{ses_id}")
+        r = client.get(f"/api/qr/active/{ses_id}", headers=learner_headers)
         assert r.status_code == 200
         assert r.json()["qr"]["token"] == qr_token
 
@@ -242,14 +264,14 @@ def run_integration_suite():
         # 5. Geofence rejection & valid scan
         r_out = client.post(
             "/api/asistencias/scan",
-            headers=headers,
+            headers=learner_headers,
             json={"sesion_id": ses_id, "token_qr": qr_token, "distancia_metros": 120, "aprendiz_id": "lrn-01"},
         )
         assert r_out.status_code == 403, r_out.text
 
         r_ok = client.post(
             "/api/asistencias/scan",
-            headers=headers,
+            headers=learner_headers,
             json={"sesion_id": ses_id, "token_qr": qr_token, "distancia_metros": 12, "aprendiz_id": "lrn-01"},
         )
         assert r_ok.status_code == 201, r_ok.text

@@ -1,11 +1,7 @@
 @echo off
-title AcadeQR — Backend REST API en Python
 cd /d "%~dp0"
-echo ==========================================================
-echo Iniciando AcadeQR Backend REST API en Python...
-echo Conectando a MySQL en XAMPP (puerto 3306)
-echo Documentacion Swagger: http://localhost:8000/docs
-echo Documentacion ReDoc:   http://localhost:8000/redoc
-echo ==========================================================
-python backend/app.py
-pause
+title AcadeQR - Servidor de cuentas
+set "PYTHON=python"
+if exist "backend\.venv\Scripts\python.exe" set "PYTHON=backend\.venv\Scripts\python.exe"
+"%PYTHON%" -m uvicorn --app-dir backend app:app --host 127.0.0.1 --port 4180
+if errorlevel 1 pause

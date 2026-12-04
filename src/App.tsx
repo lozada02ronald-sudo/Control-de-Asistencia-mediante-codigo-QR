@@ -4,6 +4,7 @@ import {
   getStoredJwtToken,
   mapApiSessionToClassSession,
   setStoredJwtToken,
+  type ApiUser,
 } from './services/apiClient';
 import {
   clearAuthCookies,
@@ -20,7 +21,6 @@ import {
   Learner,
   ScanEventLog,
   SessionStatus,
-  VerificationResult,
 } from './types/attendance';
 import {
   INITIAL_SCAN_LOGS,
@@ -28,23 +28,19 @@ import {
   downloadAttendanceCsv,
   formatDateNow,
   formatTimeNow,
-  generateRotatingToken,
   playFeedbackTone,
 } from './data/mockInstitution';
 import { LandingPage } from './components/LandingPage';
 import { PageSkeleton } from './components/PageSkeleton';
 import { AuthPortalScreen, AuthUserSession } from './components/AuthPortalScreen';
+import { AdminWorkspace } from './components/AdminWorkspace';
+import { LearnerProfileScreen } from './components/LearnerProfileScreen';
+import { AttendanceQrScreen, type AttendanceLink } from './components/AttendanceQrScreen';
 import { CampusHome, CampusBrand } from './components/CampusHome';
-import { Building2, Download, GraduationCap, LogOut, Menu, QrCode, X } from 'lucide-react';
+import { Building2, ClipboardList, Download, GraduationCap, House, IdCard, LayoutDashboard, LogOut, PanelsTopLeft, QrCode, ShieldCheck, UserRound } from 'lucide-react';
 
 const OverviewScreen = lazy(() =>
   import('./components/OverviewScreen').then((m) => ({ default: m.OverviewScreen })),
-);
-const QrProjectorScreen = lazy(() =>
-  import('./components/QrProjectorScreen').then((m) => ({ default: m.QrProjectorScreen })),
-);
-const ScannerScreen = lazy(() =>
-  import('./components/ScannerScreen').then((m) => ({ default: m.ScannerScreen })),
 );
 const RosterScreen = lazy(() =>
   import('./components/RosterScreen').then((m) => ({ default: m.RosterScreen })),
@@ -172,14 +168,24 @@ export default function App() {
 
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
   const confirmDialogRef = useRef<HTMLDialogElement | null>(null);
-  const [activeScreen, setActiveScreen] = useState<AppScreen>(
-    portalType === 'admin' ? 'admin' : 'landing'
-  );
+  const isPublicAccessPage =
+    portalType === 'public' &&
+    typeof window !== 'undefined' &&
+    /^\/acceso\/?$/.test(window.location.pathname);
+  const [activeScreen, setActiveScreen] = useState<AppScreen>(() => {
+    if (portalType === 'admin') return 'admin';
+    return isPublicAccessPage && !currentUser ? 'acceso' : 'landing';
+  });
   const [activeSessionId, setActiveSessionId] = useState<string>(
     () => sessions[0]?.id ?? 'ses-2841'
   );
-  const [pendingQrToken, setPendingQrToken] = useState<string | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [attendanceLink, setAttendanceLink] = useState<AttendanceLink | null>(null);
+  const [verifiedAdmin, setVerifiedAdmin] = useState<{ id: string; token: string } | null>(null);
+  const userId = currentUser?.id;
+  const serverToken = getStoredJwtToken();
+  const isPrivatePortal = portalType === 'admin';
+  const isAdmin = isPrivatePortal && currentUser?.role === 'ADMIN' &&
+    verifiedAdmin?.id === currentUser.id && verifiedAdmin.token === serverToken;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -188,29 +194,19 @@ export default function App() {
       acceso: 'Ingreso y Registro | AcadeQR SENA',
       overview: 'Monitoreo de Fichas | AcadeQR SENA',
       projector: 'Proyector de Código QR | AcadeQR SENA',
-      scanner: 'Escáner de Asistencia | AcadeQR SENA',
+      scanner: 'Asistencia por QR | AcadeQR SENA',
       roster: 'Bitácora de Asistencia | AcadeQR SENA',
-      admin: 'Administración y Auditoría | AcadeQR SENA',
+      admin: 'Portal privado | AcadeQR',
+      'admin-settings': 'Configuración | AcadeQR',
       'my-attendance': 'Mis Asistencias | AcadeQR SENA',
       'student-card': 'Carné Digital con QR | AcadeQR SENA',
+      'my-profile': 'Mi perfil | AcadeQR SENA',
       modules: 'Gestión Académica | AcadeQR SENA',
     };
     document.title = titles[activeScreen] || 'AcadeQR · Control de Asistencia SENA';
   }, [activeScreen]);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [pythonOnline, setPythonOnline] = useState(false);
-
-  // Dynamic QR Rotation Engine (wall-clock synced across devices)
-  const [rotationInterval, setRotationInterval] = useState<number>(adminConfig.defaultTtlSeconds);
-  const [manualRotationOffset, setManualRotationOffset] = useState<number>(0);
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(() => {
-    const ttl = adminConfig.defaultTtlSeconds;
-    return ttl - (Math.floor(Date.now() / 1000) % ttl);
-  });
-  const [tokenSequence, setTokenSequence] = useState<number>(() =>
-    Math.floor(Date.now() / (adminConfig.defaultTtlSeconds * 1000))
-  );
-  const [isPaused, setIsPaused] = useState<boolean>(false);
 
   const showToast = (message: string, type: 'default' | 'error' = 'default') => {
     const id = `toast-${Date.now()}`;
@@ -229,16 +225,21 @@ export default function App() {
         if (cancelled) return;
         if (data?.status === 'online' || data?.status === 'ok') {
           setPythonOnline(true);
-          const token = getStoredJwtToken();
-          if (!token) return;
+          if (!serverToken) return;
           try {
             const me = await apiClient.auth.me();
             if (!cancelled && me?.usuario) {
+              setVerifiedAdmin(me.usuario.rol === 'ADMIN' ? { id: me.usuario.id, token: serverToken } : null);
+              if (portalType === 'admin' && me.usuario.rol !== 'ADMIN') {
+                setCurrentUser(null);
+                return;
+              }
               setCurrentUser((prev) => ({
                 id: me.usuario.id,
                 name: me.usuario.nombre,
                 email: me.usuario.email,
                 nationalId: me.usuario.documento ?? prev?.nationalId,
+                ficha: me.usuario.ficha ?? undefined,
                 role: me.usuario.rol,
                 programName: me.usuario.programa ?? prev?.programName,
                 campus: me.usuario.sede ?? prev?.campus,
@@ -266,7 +267,11 @@ export default function App() {
             }
           } catch {
             // Token expired or invalid; keep local fallback without disrupting UI
-            setStoredJwtToken(null);
+            if (!cancelled) {
+              setStoredJwtToken(null);
+              setVerifiedAdmin(null);
+              if (portalType === 'admin') setCurrentUser(null);
+            }
           }
         }
       })
@@ -276,7 +281,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [portalType, serverToken, userId]);
 
   useEffect(() => {
     try {
@@ -320,104 +325,46 @@ export default function App() {
       const sessionParam = params.get('session');
       const tokenParam = params.get('token');
 
-      if (sessionParam) {
-        const found = sessions.find(
-          (s) => s.id === sessionParam || s.cohortCode.toUpperCase() === sessionParam.toUpperCase()
-        );
-        if (found) {
-          setActiveSessionId(found.id);
-        }
-        if (tokenParam) {
-          setPendingQrToken(tokenParam.trim().toUpperCase());
-        }
+      if (portalType === 'public' && sessionParam && tokenParam?.trim()) {
+        setAttendanceLink({ sessionId: sessionParam, token: tokenParam.trim() });
+        setActiveSessionId(sessionParam);
         setActiveScreen('scanner');
-        showToast(
-          tokenParam
-            ? 'Sesión detectada vía QR móvil. Registrando asistencia...'
-            : 'Sesión de aula abierta en escáner.'
-        );
       }
     } catch {
       // URL parsing fallback
     }
   }, []);
 
-  useEffect(() => {
-    if (isPaused) return;
-    const syncClock = () => {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const seq = Math.floor(nowSec / rotationInterval) + manualRotationOffset;
-      const rem = rotationInterval - (nowSec % rotationInterval);
-      setTokenSequence(seq);
-      setSecondsRemaining(rem);
-    };
-    syncClock();
-    const timer = window.setInterval(syncClock, 1000);
-    return () => window.clearInterval(timer);
-  }, [isPaused, rotationInterval, manualRotationOffset]);
-
   const activeSession = useMemo(() => {
     return sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
   }, [sessions, activeSessionId]);
 
-  const currentToken = useMemo(() => {
-    return generateRotatingToken(activeSession.cohortCode, tokenSequence);
-  }, [activeSession.cohortCode, tokenSequence]);
-
-  const previousToken = useMemo(() => {
-    return generateRotatingToken(activeSession.cohortCode, tokenSequence - 1);
-  }, [activeSession.cohortCode, tokenSequence]);
-
-  const handleRotateNow = () => {
-    setManualRotationOffset((o) => o + 1);
-    setTokenSequence((seq) => seq + 1);
-    setSecondsRemaining(rotationInterval);
-    if (pythonOnline && getStoredJwtToken()) {
-      apiClient.qr.rotate(activeSession.id, rotationInterval).catch(() => {
-        // Offline fallback already rotated locally
-      });
-    }
-    showToast(`Token rotado para ${activeSession.cohortCode}`);
-  };
-
-  const handleChangeInterval = (seconds: number) => {
-    setRotationInterval(seconds);
-    setSecondsRemaining(seconds);
-    showToast(`Rotación configurada a ${seconds}s`);
-  };
-
-  const handleCreateSession = (newSession: ClassSession) => {
-    setSessions((prev) => [newSession, ...prev]);
-    setActiveSessionId(newSession.id);
-    setActiveScreen('projector');
-    playFeedbackTone(true);
-    showToast(`Sesión ${newSession.cohortCode} creada y proyectada`);
-
-    if (pythonOnline && getStoredJwtToken()) {
-      apiClient.sessions
-        .create({
+  const handleCreateSession = async (newSession: ClassSession) => {
+    let session = newSession;
+    if (serverToken) {
+      try {
+        const result = await apiClient.sessions.create({
           codigo_cohorte: newSession.cohortCode,
           nombre: newSession.title,
           departamento: newSession.department,
           sede: newSession.campus,
           aula: newSession.room,
-          hora_inicio: `${newSession.startTime}:00`,
-          hora_fin: `${newSession.endTime}:00`,
+          hora_inicio: newSession.startTime.slice(0, 5) + ':00',
+          hora_fin: newSession.endTime.slice(0, 5) + ':00',
           geocerca_metros: newSession.geofenceRadiusMeters,
           gracia_minutos: newSession.gracePeriodMinutes,
-        })
-        .then((res) => {
-          if (res?.sesion_id) {
-            setSessions((prev) =>
-              prev.map((s) => (s.id === newSession.id ? { ...s, id: res.sesion_id } : s))
-            );
-            setActiveSessionId(res.sesion_id);
-          }
-        })
-        .catch(() => {
-          showToast('Sesión guardada localmente (sin sincronización API)', 'error');
         });
+        session = { ...newSession, id: result.sesion_id, instructorId: currentUser?.id, learners: [], records: [] };
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'No se pudo crear la sesión.', 'error');
+        return;
+      }
     }
+    setSessions((previous) => [session, ...previous]);
+    setActiveSessionId(session.id);
+    setActiveScreen('projector');
+    playFeedbackTone(true);
+    showToast('Sesión creada.');
   };
 
   const handleUpdateSessionSettings = (
@@ -447,14 +394,7 @@ export default function App() {
   const handleUpdateAdminConfig = (
     updater: AdminSystemConfig | ((prev: AdminSystemConfig) => AdminSystemConfig)
   ) => {
-    setAdminConfig((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      if (next.defaultTtlSeconds !== prev.defaultTtlSeconds) {
-        setRotationInterval(next.defaultTtlSeconds);
-        setSecondsRemaining(next.defaultTtlSeconds);
-      }
-      return next;
-    });
+    setAdminConfig(updater);
     showToast('Políticas de seguridad actualizadas');
   };
 
@@ -462,8 +402,6 @@ export default function App() {
     setSessions(INITIAL_SESSIONS);
     setScanLogs(INITIAL_SCAN_LOGS);
     setAdminConfig(DEFAULT_ADMIN_CONFIG);
-    setRotationInterval(DEFAULT_ADMIN_CONFIG.defaultTtlSeconds);
-    setSecondsRemaining(DEFAULT_ADMIN_CONFIG.defaultTtlSeconds);
     setActiveSessionId(INITIAL_SESSIONS[0].id);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SESSIONS));
@@ -564,234 +502,6 @@ export default function App() {
     }
   };
 
-  const handleVerifyCheckIn = ({
-    sessionId,
-    learnerId,
-    tokenInput,
-    method,
-    distanceMeters,
-    simulateLate,
-  }: {
-    sessionId: string;
-    learnerId: string;
-    tokenInput: string;
-    method: CheckInMethod;
-    distanceMeters: number;
-    simulateLate: boolean;
-  }): VerificationResult => {
-    const targetSession = sessions.find((s) => s.id === sessionId) ?? activeSession;
-    const learner = targetSession.learners.find((l) => l.id === learnerId);
-    const existingRecord = targetSession.records.find((r) => r.learnerId === learnerId);
-    const expectedToken = generateRotatingToken(targetSession.cohortCode, tokenSequence);
-    const nowStr = formatTimeNow();
-    const dateStr = formatDateNow();
-    const signature = `SIG-${tokenInput.slice(-6)}`;
-
-    // Prevent duplicate attendance records for the same learner in the same session
-    if (
-      existingRecord &&
-      (existingRecord.status === AttendanceStatus.PRESENT ||
-        existingRecord.status === AttendanceStatus.LATE)
-    ) {
-      playFeedbackTone(false);
-      const originalDate = existingRecord.checkedInDate || targetSession.dateLabel;
-      const originalTime = existingRecord.checkedInAt || 'registrada';
-      const log: ScanEventLog = {
-        id: `log-${Date.now()}`,
-        sessionId: targetSession.id,
-        learnerName: learner?.fullName ?? 'Aprendiz desconocido',
-        nationalId: learner?.nationalId ?? '—',
-        outcome: 'DENIED',
-        reason: `Intento duplicado bloqueado (ya registró el ${originalDate} a las ${originalTime})`,
-        timestamp: nowStr,
-        dateLabel: dateStr,
-        distanceMeters,
-        tokenUsed: tokenInput,
-      };
-      setScanLogs((prev) => [log, ...prev].slice(0, 30));
-      showToast('Asistencia ya registrada previamente', 'error');
-      return {
-        outcome: 'DENIED',
-        title: 'Asistencia Ya Registrada · Sin Duplicados',
-        detail: `${learner?.fullName ?? 'El aprendiz'} ya tiene asistencia registrada en ${targetSession.cohortCode} el ${originalDate} a las ${originalTime} (${existingRecord.tokenSignature ?? 'verificada'}).`,
-        timestamp: nowStr,
-        learnerName: learner?.fullName,
-        nationalId: learner?.nationalId,
-        distanceMeters,
-        signature: existingRecord.tokenSignature ?? undefined,
-      };
-    }
-
-    if (targetSession.status === SessionStatus.COMPLETED) {
-      playFeedbackTone(false);
-      const log: ScanEventLog = {
-        id: `log-${Date.now()}`,
-        sessionId: targetSession.id,
-        learnerName: learner?.fullName ?? 'Aprendiz desconocido',
-        nationalId: learner?.nationalId ?? '—',
-        outcome: 'DENIED',
-        reason: 'Sesión cerrada por el instructor',
-        timestamp: nowStr,
-        distanceMeters,
-        tokenUsed: tokenInput,
-      };
-      setScanLogs((prev) => [log, ...prev].slice(0, 30));
-      return {
-        outcome: 'DENIED',
-        title: 'Registro Denegado · Sesión Cerrada',
-        detail: `${targetSession.title} figura como Finalizada y ya no acepta registros.`,
-        timestamp: nowStr,
-        learnerName: learner?.fullName,
-        nationalId: learner?.nationalId,
-        distanceMeters,
-      };
-    }
-
-    const normalizedInput = tokenInput.trim().toUpperCase();
-    const prevToken = generateRotatingToken(targetSession.cohortCode, tokenSequence - 1);
-    const isTokenMatch =
-      normalizedInput === expectedToken || normalizedInput === prevToken;
-
-    if (!isTokenMatch) {
-      playFeedbackTone(false);
-      const log: ScanEventLog = {
-        id: `log-${Date.now()}`,
-        sessionId: targetSession.id,
-        learnerName: learner?.fullName ?? 'Aprendiz desconocido',
-        nationalId: learner?.nationalId ?? '—',
-        outcome: 'DENIED',
-        reason: `Firma QR inválida o expirada (${tokenInput})`,
-        timestamp: nowStr,
-        distanceMeters,
-        tokenUsed: tokenInput,
-      };
-      setScanLogs((prev) => [log, ...prev].slice(0, 30));
-      return {
-        outcome: 'DENIED',
-        title: 'Token QR Inválido o Expirado',
-        detail: `El token "${tokenInput}" no coincide con el token activo (${expectedToken}). Escanea nuevamente el proyector.`,
-        timestamp: nowStr,
-        learnerName: learner?.fullName,
-        nationalId: learner?.nationalId,
-        distanceMeters,
-      };
-    }
-
-    const outOfGeofence = distanceMeters > targetSession.geofenceRadiusMeters;
-    if (outOfGeofence && adminConfig.strictGeofenceEnforced) {
-      playFeedbackTone(false);
-      const log: ScanEventLog = {
-        id: `log-${Date.now()}`,
-        sessionId: targetSession.id,
-        learnerName: learner?.fullName ?? 'Aprendiz desconocido',
-        nationalId: learner?.nationalId ?? '—',
-        outcome: 'DENIED',
-        reason: `Fuera de geocerca de ${targetSession.geofenceRadiusMeters}m (${distanceMeters}m)`,
-        timestamp: nowStr,
-        distanceMeters,
-        tokenUsed: tokenInput,
-      };
-      setScanLogs((prev) => [log, ...prev].slice(0, 30));
-      return {
-        outcome: 'DENIED',
-        title: 'Límite de Geocerca Excedido',
-        detail: `El GPS está a ${distanceMeters}m de ${targetSession.room}, superando el perímetro de ${targetSession.geofenceRadiusMeters}m.`,
-        timestamp: nowStr,
-        learnerName: learner?.fullName,
-        nationalId: learner?.nationalId,
-        distanceMeters,
-      };
-    }
-
-    const finalStatus = simulateLate ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
-    const outcome = simulateLate ? 'LATE' : 'VERIFIED';
-    playFeedbackTone(true);
-
-    setSessions((prev) =>
-      prev.map((session) => {
-        if (session.id !== targetSession.id) return session;
-        return {
-          ...session,
-          status:
-            session.status === SessionStatus.SCHEDULED
-              ? SessionStatus.LIVE
-              : session.status,
-          records: session.records.map((rec) =>
-            rec.learnerId === learnerId
-              ? {
-                learnerId,
-                status: finalStatus,
-                checkedInAt: nowStr,
-                checkedInDate: dateStr,
-                method,
-                distanceMeters,
-                tokenSignature: signature,
-              }
-              : rec
-          ),
-        };
-      })
-    );
-
-    const log: ScanEventLog = {
-      id: `log-${Date.now()}`,
-      sessionId: targetSession.id,
-      learnerName: learner?.fullName ?? 'Aprendiz desconocido',
-      nationalId: learner?.nationalId ?? '—',
-      outcome,
-      reason: simulateLate
-        ? `Registrado fuera del margen de ${targetSession.gracePeriodMinutes}m vía ${method}`
-        : `Verificado vía ${method} dentro de ${targetSession.room}`,
-      timestamp: nowStr,
-      dateLabel: dateStr,
-      distanceMeters,
-      tokenUsed: tokenInput,
-    };
-    setScanLogs((prev) => [log, ...prev].slice(0, 30));
-
-    showToast(
-      simulateLate
-        ? `Tardanza registrada: ${learner?.fullName}`
-        : `Asistencia verificada: ${learner?.fullName}`
-    );
-
-    return {
-      outcome,
-      title: simulateLate ? 'Registro · Tardanza Permitida' : 'Asistencia Verificada (Presente)',
-      detail: simulateLate
-        ? `Asistencia registrada como Tardanza tras el margen de ${targetSession.gracePeriodMinutes} minutos para ${targetSession.cohortCode}.`
-        : `Presencia confirmada para ${targetSession.title} en ${targetSession.room}.`,
-      timestamp: nowStr,
-      sessionTitle: targetSession.title,
-      learnerName: learner?.fullName,
-      nationalId: learner?.nationalId,
-      distanceMeters,
-      signature,
-    };
-  };
-
-  const handleSimulateProjectorScan = (mode: 'VALID' | 'LATE' | 'OUT_OF_BOUNDS') => {
-    const absentLearner =
-      activeSession.learners.find((l) => {
-        const rec = activeSession.records.find((r) => r.learnerId === l.id);
-        return !rec || rec.status === AttendanceStatus.ABSENT;
-      }) ?? activeSession.learners[0];
-
-    if (!absentLearner) return;
-
-    const distance =
-      mode === 'OUT_OF_BOUNDS' ? activeSession.geofenceRadiusMeters + 65 : 19;
-
-    handleVerifyCheckIn({
-      sessionId: activeSession.id,
-      learnerId: absentLearner.id,
-      tokenInput: currentToken,
-      method: CheckInMethod.DYNAMIC_QR,
-      distanceMeters: distance,
-      simulateLate: mode === 'LATE',
-    });
-  };
-
   const handleExportCsv = () => {
     downloadAttendanceCsv(activeSession);
     playFeedbackTone(true);
@@ -884,6 +594,9 @@ export default function App() {
       avatarUrl: user.avatarUrl ?? getUserAvatar(user.email) ?? getUserAvatar(user.id),
     };
     setCurrentUser(resolvedUser);
+    if (isPublicAccessPage) {
+      window.history.replaceState(null, '', '/');
+    }
     try {
       localStorage.setItem(authStorageKey, JSON.stringify(resolvedUser));
     } catch {
@@ -891,7 +604,7 @@ export default function App() {
     }
     persistAuthCookies(resolvedUser, getStoredJwtToken());
 
-    if (user.programId) {
+    if (user.programId && !attendanceLink && !getStoredJwtToken()) {
       setActiveSessionId(user.programId);
       if (user.role === 'APRENDIZ') {
         const target = sessions.find((s) => s.id === user.programId);
@@ -907,13 +620,15 @@ export default function App() {
       }
     }
 
-    if (pendingQrToken) {
+    if (attendanceLink) {
       setActiveScreen('scanner');
     } else if (portalType === 'admin') {
       if (user.companyName) {
         setAdminConfig((prev) => ({ ...prev, institutionName: user.companyName! }));
       }
       setActiveScreen('admin');
+    } else if (user.role === 'ADMIN') {
+      window.location.assign('/admin');
     } else if (user.role === 'INSTRUCTOR') {
       setActiveScreen('overview');
     } else {
@@ -924,14 +639,40 @@ export default function App() {
   };
 
   const instructorSessions = useMemo(() => {
-    if (portalType === 'admin' || currentUser?.role !== 'INSTRUCTOR') return sessions;
+    if (currentUser?.role !== 'INSTRUCTOR') return sessions;
+    if (serverToken) return sessions.filter((session) => session.instructorId === currentUser.id);
     const matched = sessions.filter(
       (s) =>
         (currentUser.programId && s.id === currentUser.programId) ||
         s.instructor.toLowerCase().includes(currentUser.name.trim().toLowerCase())
     );
     return matched.length > 0 ? matched : sessions;
-  }, [sessions, currentUser, portalType]);
+  }, [sessions, currentUser, serverToken]);
+
+  const handleLearnerProfileSaved = (profile: ApiUser) => {
+    if (currentUser?.id !== profile.id || getStoredJwtToken() !== serverToken) return;
+
+    const updated: AuthUserSession = {
+      ...currentUser,
+      name: profile.nombre,
+      email: profile.email,
+      nationalId: profile.documento ?? undefined,
+      ficha: profile.ficha ?? undefined,
+      programName: profile.programa ?? undefined,
+      campus: profile.sede ?? undefined,
+    };
+    setCurrentUser(updated);
+    try {
+      localStorage.setItem(authStorageKey, JSON.stringify(updated));
+      const rememberedEmailKey = 'acadeqr_remembered_email';
+      if (localStorage.getItem(rememberedEmailKey) === currentUser.email) {
+        localStorage.setItem(rememberedEmailKey, updated.email);
+      }
+    } catch {
+      // The in-memory profile was already updated.
+    }
+    persistAuthCookies(updated, serverToken);
+  };
 
   const handleLogout = () => {
     setCurrentUser(null);
@@ -942,124 +683,89 @@ export default function App() {
     }
     setStoredJwtToken(null);
     clearAuthCookies();
-    setMobileMenuOpen(false);
+    setActiveScreen(portalType === 'admin' ? 'admin' : 'landing');
+    setVerifiedAdmin(null);
+    setAttendanceLink(null);
+    if (attendanceLink) window.history.replaceState(null, '', '/');
     showToast('Sesión cerrada');
   };
 
-  const navItems: { id: AppScreen; label: string }[] = useMemo(() => {
-    if (!currentUser) return [];
-    if (portalType === 'admin') {
-      return [
-        { id: 'landing', label: 'Portal SENA' },
-        { id: 'admin', label: 'Administración' },
-        { id: 'overview', label: 'Resumen' },
-        { id: 'projector', label: 'Proyector QR' },
-        { id: 'scanner', label: 'Escáner' },
-        { id: 'roster', label: 'Asistencias' },
-        { id: 'student-card', label: 'Carnet QR' },
-        { id: 'modules', label: 'Módulos' },
-      ];
-    }
-    if (currentUser.role === 'APRENDIZ') {
-      return [
-        { id: 'landing', label: 'Portal SENA' },
-        { id: 'scanner', label: 'Escáner QR' },
-        { id: 'my-attendance', label: 'Mis Asistencias' },
-        { id: 'student-card', label: 'Carnet QR' },
-      ];
-    }
-    return [
-      { id: 'landing', label: 'Portal SENA' },
-      { id: 'overview', label: 'Resumen' },
-      { id: 'projector', label: 'Proyector QR' },
-      { id: 'scanner', label: 'Escáner' },
-      { id: 'roster', label: 'Registro de Asistencia' },
-      { id: 'modules', label: 'Gestión Académica' },
-    ];
-  }, [currentUser, portalType]);
+  const navItems: { id: AppScreen; label: string; icon: typeof QrCode }[] = isPrivatePortal ? [
+    { id: 'admin', label: 'Panel', icon: LayoutDashboard },
+    { id: 'overview', label: 'Sesiones', icon: QrCode },
+    { id: 'roster', label: 'Asistencias', icon: ClipboardList },
+    { id: 'modules', label: 'Módulos', icon: PanelsTopLeft },
+    { id: 'admin-settings', label: 'Configuración', icon: ShieldCheck },
+  ] : [
+    { id: 'landing', label: 'Inicio', icon: House },
+    ...(currentUser?.role === 'APRENDIZ'
+      ? [
+          { id: 'scanner' as const, label: 'Asistencia QR', icon: QrCode },
+          { id: 'my-attendance' as const, label: 'Mis asistencias', icon: ClipboardList },
+          { id: 'student-card' as const, label: 'Carné QR', icon: IdCard },
+          { id: 'my-profile' as const, label: 'Mi perfil', icon: UserRound },
+        ]
+      : [
+          { id: 'overview' as const, label: 'Resumen', icon: LayoutDashboard },
+          { id: 'projector' as const, label: currentUser?.role === 'INSTRUCTOR' ? 'Proyector QR' : 'Código QR', icon: QrCode },
+          { id: 'roster' as const, label: 'Asistencias', icon: ClipboardList },
+        ]),
+  ];
+
+  const refreshAttendance = (sessionId: string) => {
+    apiClient.sessions.detail(sessionId).then((result) => {
+      const updated = mapApiSessionToClassSession(result.sesion, result.asistencias);
+      setSessions((previous) => previous.some((session) => session.id === sessionId)
+        ? previous.map((session) => session.id === sessionId ? updated : session)
+        : [updated, ...previous]);
+    }).catch(() => {
+      showToast('Asistencia guardada. Actualiza el historial para ver el registro.');
+    });
+  };
+
+  useEffect(() => {
+    if (activeScreen !== 'roster' || !serverToken) return;
+    let cancelled = false;
+    apiClient.sessions.detail(activeSession.id).then((result) => {
+      if (cancelled) return;
+      const loaded = mapApiSessionToClassSession(result.sesion, result.asistencias);
+      setSessions((previous) => previous.map((session) => session.id === loaded.id ? loaded : session));
+    }).catch(() => {
+      if (!cancelled) showToast('No se pudo actualizar el listado desde el servidor.', 'error');
+    });
+    return () => { cancelled = true; };
+  }, [activeScreen, activeSession.id, serverToken]);
 
   if (activeScreen === 'landing') {
     return (
       <CampusHome
         currentUser={currentUser}
         onNavigateToDashboard={() => {
-          if (!currentUser) {
-            setActiveScreen('acceso');
-          } else {
-            setActiveScreen(
-              currentUser.role === 'APRENDIZ'
-                ? 'scanner'
-                : currentUser.role === 'ADMIN'
-                ? 'admin'
-                : 'overview'
-            );
+          if (!currentUser) return;
+          if (currentUser.role === 'ADMIN') {
+            window.location.assign('/admin');
+            return;
           }
+          setActiveScreen(currentUser.role === 'APRENDIZ' ? 'scanner' : 'overview');
         }}
-        onNavigateToLogin={() => setActiveScreen('acceso')}
         onLogout={handleLogout}
       />
     );
   }
 
-  if (activeScreen === 'scanner' && !currentUser && portalType === 'public') {
-    return (
-      <div className="min-h-screen flex flex-col bg-canvas text-slate-800">
-        <header className="bg-[#142b49] text-white border-b border-white/10">
-          <div className="mx-auto flex w-full max-w-[1360px] items-center justify-between px-4 py-3 sm:px-8">
-            <CampusBrand />
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveScreen('acceso')}
-                className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                Iniciar sesión
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveScreen('landing')}
-                className="h-9 px-3.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium cursor-pointer"
-              >
-                Inicio
-              </button>
-            </div>
-          </div>
-        </header>
-        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 sm:px-8">
-          <ScannerScreen
-            sessions={sessions}
-            activeSession={activeSession}
-            onSelectSession={setActiveSessionId}
-            currentToken={currentToken}
-            previousToken={previousToken}
-            initialToken={pendingQrToken}
-            onConsumeInitialToken={() => setPendingQrToken(null)}
-            onVerifyCheckIn={handleVerifyCheckIn}
-            onBackToProjector={() => setActiveScreen('landing')}
-            currentUser={null}
-            onEnrollLearner={handleAddLearner}
-          />
-        </main>
-      </div>
-    );
-  }
-
-  if (activeScreen === 'acceso' || (!currentUser && portalType === 'public')) {
+  if (portalType === 'public' && (activeScreen === 'acceso' || (activeScreen === 'scanner' && !currentUser))) {
     return (
       <div className="campus-public campus-access">
         <header className="campus-header">
           <div className="campus-container campus-nav">
             <CampusBrand />
-            <button
-              type="button"
-              onClick={() => setActiveScreen('landing')}
-              className="campus-button campus-button-outline"
-            >
+            <a href="/" className="campus-button campus-button-outline">
               Volver al inicio
-            </button>
+            </a>
           </div>
         </header>
         <main className="campus-container campus-access-main">
+          {attendanceLink && <p className="rounded-lg bg-blue-50 p-3 text-center text-sm font-semibold text-[#00324d]">Inicia sesión como aprendiz para marcar tu asistencia.</p>}
           <AuthPortalScreen
             portalType="public"
             sessions={sessions}
@@ -1071,7 +777,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-slate-800">
+    <div className={isPrivatePortal ? 'min-h-screen flex flex-col bg-[#f7f1e6] text-[#2f2821]' : 'min-h-screen flex flex-col bg-canvas text-slate-800'}>
 
       {/* Toast Banner */}
       {toast && (
@@ -1101,6 +807,41 @@ export default function App() {
       >
         Saltar al contenido
       </a>
+      {isPrivatePortal ? (
+        <header className="sticky top-0 z-40 bg-[#2f2821] text-[#fff9ef] shadow-sm">
+          <div className="mx-auto flex min-h-16 max-w-[1360px] flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
+            <a href="/admin" className="inline-flex items-center gap-3 font-semibold">
+              <span className="rounded-lg bg-[#f6c3a1] p-2 text-[#2f2821]"><ShieldCheck className="size-5" aria-hidden="true" /></span>
+              <span><span className="block text-lg tracking-tight">AcadeQR</span><span className="block text-xs text-[#f4d8c2]">Portal privado de administración</span></span>
+            </a>
+            <div className="flex items-center gap-3">
+              <a href="/" className="text-sm font-semibold text-[#f4d8c2] hover:underline">Portal académico</a>
+              {isAdmin && (
+                <button type="button" onClick={handleLogout} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-white/25 px-3 text-sm font-semibold hover:bg-white/10">
+                  <LogOut className="size-4" aria-hidden="true" /> Cerrar sesión
+                </button>
+              )}
+            </div>
+          </div>
+          {isAdmin && (
+            <nav aria-label="Navegación administrativa" className="border-t border-white/15">
+              <div className="mx-auto flex max-w-[1360px] gap-2 overflow-x-auto px-5 py-2 sm:px-8">
+                {navItems.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveScreen(id)}
+                    aria-current={activeScreen === id ? 'page' : undefined}
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold ${activeScreen === id ? 'bg-[#f6c3a1] text-[#2f2821]' : 'hover:bg-white/10'}`}
+                  >
+                    <Icon className="size-4" aria-hidden="true" /> {label}
+                  </button>
+                ))}
+              </div>
+            </nav>
+          )}
+        </header>
+      ) : (
       <header className="sticky top-0 z-40 border-b border-white/15 bg-[#00324d] text-white shadow-lg shadow-[#00324d]/20">
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 min-h-[4.5rem] flex items-center justify-between gap-4">
           <a
@@ -1108,8 +849,9 @@ export default function App() {
             onClick={(event) => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               event.preventDefault();
+              setAttendanceLink(null);
+              if (attendanceLink) window.history.replaceState(null, '', '/');
               setActiveScreen('landing');
-              setMobileMenuOpen(false);
             }}
             className="flex shrink-0 items-center gap-3 text-white transition-opacity hover:opacity-95 group"
           >
@@ -1130,33 +872,6 @@ export default function App() {
               </span>
             </span>
           </a>
-
-          {/* Desktop Navigation */}
-          {currentUser && (
-            <nav
-              aria-label="Navegación principal"
-              className="hidden min-[1100px]:flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0D1E34]/85 p-1 backdrop-blur-xl shadow-md"
-            >
-              {navItems.map((item) => {
-                const active = activeScreen === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveScreen(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`relative whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 cursor-pointer flex items-center gap-1.5 ${
-                      active
-                        ? 'bg-[#39a900] text-white shadow-md shadow-emerald-900/30'
-                        : 'text-slate-200 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          )}
 
           {/* Right Actions */}
           <div className="flex items-center gap-2">
@@ -1184,23 +899,25 @@ export default function App() {
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-300 truncate max-w-[150px]">
-                      {portalType === 'admin'
-                        ? currentUser.companyName ?? adminConfig.institutionName
-                        : currentUser.programName ?? 'Formación SENA'}
+                      {currentUser.programName ?? 'Formación SENA'}
                     </span>
                   </div>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => setActiveScreen('landing')}
-                  className="h-8 px-3 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  onClick={() => {
+                    setAttendanceLink(null);
+                    if (attendanceLink) window.history.replaceState(null, '', '/');
+                    setActiveScreen('landing');
+                  }}
+                  className="hidden h-8 px-3 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-medium sm:inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   title="Ver portal público de inicio"
                 >
                   <span>🌐 Portal Público</span>
                 </button>
 
-                {currentUser.role !== 'APRENDIZ' && (
+                {!attendanceLink && currentUser.role !== 'APRENDIZ' && (
                   <button
                     type="button"
                     onClick={handleExportCsv}
@@ -1223,64 +940,47 @@ export default function App() {
                   <span className="hidden sm:inline">Salir</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen((o) => !o)}
-                  aria-expanded={mobileMenuOpen}
-                  aria-controls="mobile-navigation"
-                  aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
-                  className="min-[1100px]:hidden size-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-white cursor-pointer"
-                >
-                  {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-                </button>
               </>
             ) : (
               <a
-                href={portalType === 'admin' ? '/' : '/admin'}
+                href="/acceso"
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-bold text-white transition-all hover:bg-white/20 sm:px-4"
               >
                 <Building2 className="size-4 shrink-0 text-blue-300" aria-hidden="true" />
-                {portalType === 'admin' ? 'Portal Académico' : 'Portal Administrativo'}
+                Acceso académico
               </a>
             )}
           </div>
         </div>
 
-        {/* Mobile Menu */}
-        {currentUser && mobileMenuOpen && (
-          <nav
-            id="mobile-navigation"
-            aria-label="Navegación principal"
-            className="min-[1100px]:hidden border-t border-white/15 bg-[#0D1E34] px-4 py-4 space-y-1.5"
-          >
-            {navItems.map((item) => {
-              const active = activeScreen === item.id;
-              return (
+        {currentUser && !attendanceLink && (
+          <div className="border-t border-white/15 bg-[#142b49]">
+            <nav aria-label="Vistas del portal" className="mx-auto flex max-w-[1360px] gap-1.5 overflow-x-auto px-4 py-2 sm:px-8">
+              {navItems.map(({ id, label, icon: Icon }) => (
                 <button
-                  key={item.id}
+                  key={id}
                   type="button"
+                  aria-current={activeScreen === id ? 'page' : undefined}
                   onClick={() => {
-                    setActiveScreen(item.id);
-                    setMobileMenuOpen(false);
+                    setAttendanceLink(null);
+                    if (attendanceLink) window.history.replaceState(null, '', '/');
+                    setActiveScreen(id);
                   }}
-                  aria-current={active ? 'page' : undefined}
-                  className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                    active
-                      ? 'bg-[#2563EB] text-white font-bold'
-                      : 'text-slate-200 hover:bg-white/10'
-                  }`}
+                  className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-white ${activeScreen === id ? 'bg-[#2563eb] text-white' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}
                 >
-                  {item.label}
+                  <Icon className="size-4" aria-hidden="true" />
+                  {label}
                 </button>
-              );
-            })}
-          </nav>
+              ))}
+            </nav>
+          </div>
         )}
       </header>
+      )}
 
       {/* Main Content */}
       <main id="contenido" tabIndex={-1} className="flex-1 w-full max-w-[1360px] mx-auto px-5 sm:px-8 py-8 sm:py-12">
-        {!currentUser ? (
+        {!currentUser || (portalType === 'admin' && !isAdmin) ? (
           <AuthPortalScreen
             portalType={portalType}
             sessions={sessions}
@@ -1304,10 +1004,6 @@ export default function App() {
                   setActiveSessionId(id);
                   setActiveScreen('projector');
                 }}
-                onSelectSessionForScanner={(id) => {
-                  setActiveSessionId(id);
-                  setActiveScreen('scanner');
-                }}
                 onSelectSessionForRoster={(id) => {
                   setActiveSessionId(id);
                   setActiveScreen('roster');
@@ -1320,43 +1016,15 @@ export default function App() {
               />
             )}
 
-            {activeScreen === 'projector' && currentUser.role !== 'APRENDIZ' && (
-              <QrProjectorScreen
-                sessions={instructorSessions}
-                activeSession={activeSession}
+            {(activeScreen === 'projector' || activeScreen === 'scanner') && (
+              <AttendanceQrScreen
+                sessions={currentUser.role === 'INSTRUCTOR' ? instructorSessions : sessions}
+                selectedSessionId={activeSessionId}
                 onSelectSession={setActiveSessionId}
-                currentToken={currentToken}
-                secondsRemaining={secondsRemaining}
-                rotationInterval={rotationInterval}
-                isPaused={isPaused}
-                onTogglePause={() => setIsPaused((p) => !p)}
-                onRotateNow={handleRotateNow}
-                onChangeInterval={handleChangeInterval}
-                onUpdateSessionSettings={handleUpdateSessionSettings}
-                scanLogs={scanLogs}
-                onSimulateScan={handleSimulateProjectorScan}
-                onOpenScanner={() => setActiveScreen('scanner')}
-              />
-            )}
-
-            {activeScreen === 'scanner' && (
-              <ScannerScreen
-                sessions={sessions}
-                activeSession={activeSession}
-                onSelectSession={setActiveSessionId}
-                currentToken={currentToken}
-                previousToken={previousToken}
-                initialToken={pendingQrToken}
-                onConsumeInitialToken={() => setPendingQrToken(null)}
-                onVerifyCheckIn={handleVerifyCheckIn}
-                onBackToProjector={() => setActiveScreen('projector')}
-                onGoToRoster={
-                  currentUser.role !== 'APRENDIZ'
-                    ? () => setActiveScreen('roster')
-                    : undefined
-                }
-                currentUser={currentUser}
-                onEnrollLearner={handleAddLearner}
+                role={currentUser.role}
+                connected={Boolean(serverToken)}
+                link={activeScreen === 'scanner' ? attendanceLink : null}
+                onAttendanceRecorded={refreshAttendance}
               />
             )}
 
@@ -1366,6 +1034,15 @@ export default function App() {
                 sessions={sessions}
                 scanLogs={scanLogs}
                 onGoToScanner={() => setActiveScreen('scanner')}
+              />
+            )}
+
+            {activeScreen === 'my-profile' && currentUser.role === 'APRENDIZ' && (
+              <LearnerProfileScreen
+                key={currentUser.id}
+                user={currentUser}
+                connected={Boolean(serverToken)}
+                onSaved={handleLearnerProfileSaved}
               />
             )}
 
@@ -1401,11 +1078,10 @@ export default function App() {
               />
             )}
 
-            {activeScreen === 'modules' && currentUser.role !== 'APRENDIZ' && (
+            {activeScreen === 'modules' && isAdmin && (
               <ModulesAndAiScreen
                 sessions={instructorSessions}
                 scanLogs={scanLogs}
-                currentToken={currentToken}
                 onCreateSession={handleCreateSession}
                 onAddLearner={handleAddLearner}
                 onUpdateSessionStatus={(id, status) => {
@@ -1422,7 +1098,9 @@ export default function App() {
               />
             )}
 
-            {activeScreen === 'admin' && portalType === 'admin' && (
+            {activeScreen === 'admin' && isAdmin && <AdminWorkspace />}
+
+            {activeScreen === 'admin-settings' && isAdmin && (
               <AdminScreen
                 sessions={sessions}
                 scanLogs={scanLogs}
@@ -1506,44 +1184,6 @@ export default function App() {
         )}
       </dialog>
 
-      {/* Floating Live Screen Showcase Switcher */}
-      {currentUser && (
-        <aside
-          aria-label="Selector rápido de pantallas"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#142B49]/95 border border-white/20 backdrop-blur-2xl shadow-2xl shadow-navy-950/40 max-w-[95vw] overflow-x-auto text-white"
-        >
-          <span className="text-[10px] font-bold text-blue-300 uppercase tracking-wider px-2 hidden sm:inline">
-            Vistas:
-          </span>
-          {[
-            { id: 'landing', label: 'Inicio', icon: '🏠' },
-            { id: 'overview', label: 'Resumen', icon: '📊' },
-            { id: 'projector', label: 'Proyector QR', icon: '📽️' },
-            { id: 'scanner', label: 'Escáner', icon: '📱' },
-            { id: 'roster', label: 'Asistencias', icon: '📋' },
-            { id: 'student-card', label: 'Carnet QR', icon: '🪪' },
-            { id: 'modules', label: 'Módulos', icon: '🧩' },
-            { id: 'admin', label: 'Admin', icon: '🛡️' },
-          ].map((view) => {
-            const active = activeScreen === view.id;
-            return (
-              <button
-                key={view.id}
-                type="button"
-                onClick={() => setActiveScreen(view.id as AppScreen)}
-                className={`h-7 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
-                  active
-                    ? 'bg-[#2563EB] text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <span>{view.icon}</span>
-                <span>{view.label}</span>
-              </button>
-            );
-          })}
-        </aside>
-      )}
     </div>
   );
 }

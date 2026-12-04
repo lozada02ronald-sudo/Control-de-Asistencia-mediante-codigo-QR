@@ -430,7 +430,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         {[
           { key: 'AUDIT', label: 'Bitácora de Asistencias', icon: ShieldCheck },
           { key: 'SECURITY', label: 'Seguridad & Cripto', icon: Key },
-          { key: 'STAFF', label: 'Docentes & Permisos', icon: Users },
           { key: 'VENUES', label: 'Sedes & Geocercas', icon: Building2 },
         ].map((tab) => {
           const active = activeTab === tab.key;
