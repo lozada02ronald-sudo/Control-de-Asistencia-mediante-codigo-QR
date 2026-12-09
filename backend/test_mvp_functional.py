@@ -204,7 +204,7 @@ def run_functional_mvp_tests() -> None:
             headers=admin_headers,
             json={
                 "instructor_id": instructor.json()["usuario"]["id"],
-                "codigo_cohorte": "ADSO-2879654",
+                "codigo_cohorte": f"ADSO-{changed['ficha']}",
                 "nombre": "Arquitectura de Software y Despliegue",
                 "departamento": "Tecnologías de la Información",
                 "sede": "SENA Sede Central",
@@ -217,6 +217,40 @@ def run_functional_mvp_tests() -> None:
         )
         assert create_ses.status_code == 201, create_ses.text
         sesion_id = create_ses.json()["sesion_id"]
+
+        invited_headers = {"Authorization": "Bearer " + login_invited.json()["access_token"]}
+        another_class = {
+            "codigo_cohorte": changed["ficha"],
+            "nombre": "Bases de datos",
+            "sede": "SENA Sede Central",
+            "aula": "Ambiente 303",
+        }
+        second = client.post("/api/sesiones", headers=invited_headers, json=another_class)
+        assert second.status_code == 201, second.text
+        second_id = second.json()["sesion_id"]
+        unrelated = client.post("/api/sesiones", headers=invited_headers, json={
+            **another_class, "codigo_cohorte": "99999999",
+        })
+        assert unrelated.status_code == 201, unrelated.text
+        unrelated_id = unrelated.json()["sesion_id"]
+        class_list = client.get("/api/sesiones", headers=aprendiz_headers)
+        assert class_list.status_code == 200, class_list.text
+        assert {s["id"] for s in class_list.json()["sesiones"]} == {sesion_id, second_id}
+        for class_id, teacher_headers in ((sesion_id, instructor_headers), (second_id, invited_headers)):
+            detail = client.get(f"/api/sesiones/{class_id}", headers=teacher_headers)
+            assert detail.status_code == 200, detail.text
+            assert [learner["aprendiz_id"] for learner in detail.json()["aprendices"]] == [aprendiz_id]
+            assert detail.json()["asistencias"] == []
+        assert client.get(f"/api/sesiones/{second_id}", headers=instructor_headers).status_code == 403
+        for class_id, expected in ((second_id, 201), (unrelated_id, 403)):
+            qr = client.post("/api/qr/rotate", headers=invited_headers, json={
+                "sesion_id": class_id, "segundos_validez": 60,
+            })
+            assert qr.status_code == 200, qr.text
+            scan = client.post("/api/asistencias/scan", headers=aprendiz_headers, json={
+                "sesion_id": class_id, "token_qr": qr.json()["token"],
+            })
+            assert scan.status_code == expected, scan.text
 
         upd_ses = client.put(
             f"/api/sesiones/{sesion_id}",

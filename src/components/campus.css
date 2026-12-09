@@ -989,6 +989,14 @@
   margin: 0 0 0.4rem;
 }
 
+.campus-auth-card label.text-slate-300 {
+  color: #34465b;
+}
+
+.campus-auth-card [role="alert"].text-rose-800 {
+  color: #9f1239;
+}
+
 .campus-auth-card p.campus-auth-sub {
   color: var(--campus-muted);
   font-size: 0.9rem;

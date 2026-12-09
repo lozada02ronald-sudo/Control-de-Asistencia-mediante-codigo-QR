@@ -177,10 +177,16 @@ test('apiClient attaches JWT Bearer header, maps session DTOs, and surfaces ApiE
         firma_token: 'SIG-123',
         registrado_en: '2026-11-27T08:05:00Z',
       },
+    ], [
+      { aprendiz_id: 'lrn-1', aprendiz_nombre: 'Valeria Gómez' },
+      { aprendiz_id: 'lrn-2', aprendiz_nombre: 'Samuel Ortiz' },
     ]);
     assert.equal(mapped.status, SessionStatus.LIVE);
     assert.equal(mapped.geofenceRadiusMeters, 40);
     assert.equal(mapped.records[0].status, AttendanceStatus.PRESENT);
+    assert.deepEqual(mapped.learners.map((learner) => learner.id), ['lrn-1', 'lrn-2']);
+    assert.equal(mapped.records[1].status, AttendanceStatus.ABSENT);
+    assert.equal(mapped.records[1].checkedInAt, null);
 
     await assert.rejects(
       () => apiClient.users.list(),

@@ -40,7 +40,7 @@ import {
 interface ModulesAndAiScreenProps {
   sessions: ClassSession[];
   scanLogs: ScanEventLog[];
-  onCreateSession: (newSession: ClassSession) => void;
+  onCreateSession: (newSession: ClassSession) => Promise<boolean>;
   onAddLearner: (sessionId: string, learner: Learner) => void;
   onUpdateSessionStatus: (sessionId: string, status: SessionStatus) => void;
   onOpenProjector: (sessionId: string) => void;
@@ -77,6 +77,7 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
 
   // Create Group form
   const [groupCode, setGroupCode] = useState('');
+  const [creatingSession, setCreatingSession] = useState(false);
   const [groupTitle, setGroupTitle] = useState('');
   const [groupCampus, setGroupCampus] = useState('Sede Técnica Norte');
   const [groupRoom, setGroupRoom] = useState('');
@@ -135,8 +136,9 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
     });
   }, [aiSelectedSession, aiGeneratedToken, aiTtl]);
 
-  const handleCreateGroup = (e: React.FormEvent) => {
+  const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingSession) return;
     if (!groupCode.trim() || !groupTitle.trim()) return;
 
     const newSession: ClassSession = {
@@ -157,7 +159,9 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
       records: [],
     };
 
-    onCreateSession(newSession);
+    setCreatingSession(true);
+    const created = await onCreateSession(newSession).finally(() => setCreatingSession(false));
+    if (!created) return;
     setGroupCode('');
     setGroupTitle('');
     setGroupRoom('');
@@ -431,6 +435,7 @@ export const ModulesAndAiScreen: React.FC<ModulesAndAiScreenProps> = ({
                 />
                 <button
                   type="submit"
+                  disabled={creatingSession}
                   className="w-full h-10 rounded-xl bg-brand-600 hover:bg-brand-700 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   Guardar Grupo y Abrir Proyector QR

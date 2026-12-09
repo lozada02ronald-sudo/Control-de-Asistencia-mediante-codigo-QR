@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, QrCode } from 'lucide-react';
 import QRCode from 'qrcode';
-import { ApiError, apiClient } from '../services/apiClient';
+import { ApiError, apiClient, mapApiSessionToClassSession } from '../services/apiClient';
 import { ClassSession, SessionStatus } from '../types/attendance';
 import { QrMatrix } from './QrMatrix';
 
@@ -15,6 +15,8 @@ interface AttendanceQrScreenProps {
   selectedSessionId: string;
   onSelectSession: (id: string) => void;
   role: 'ADMIN' | 'INSTRUCTOR' | 'APRENDIZ';
+  ficha?: string;
+  onRefreshSessions: () => void;
   connected: boolean;
   link?: AttendanceLink | null;
   onAttendanceRecorded: (sessionId: string) => void;
@@ -62,13 +64,28 @@ function AttendanceQrImage({ url }: { url: string }) {
 }
 
 export function AttendanceQrScreen({
-  sessions, selectedSessionId, onSelectSession, role, connected, link, onAttendanceRecorded,
+  sessions, selectedSessionId, onSelectSession, role, ficha, onRefreshSessions, connected, link, onAttendanceRecorded,
 }: AttendanceQrScreenProps) {
   const isInstructor = role === 'INSTRUCTOR' && !link;
   const isLearner = role === 'APRENDIZ';
   const liveSessions = sessions.filter((session) => session.status === SessionStatus.LIVE);
+  const [linkedClass, setLinkedClass] = useState<ClassSession>();
+  const [linkedClassError, setLinkedClassError] = useState<string>();
+  const linkedSessionId = link?.sessionId;
+  useEffect(() => {
+    setLinkedClass(undefined);
+    setLinkedClassError(undefined);
+    if (!connected || !isLearner || !ficha || !linkedSessionId) return;
+    let cancelled = false;
+    apiClient.sessions.detail(linkedSessionId).then(({ sesion }) => {
+      if (!cancelled) setLinkedClass(mapApiSessionToClassSession(sesion));
+    }).catch((error) => {
+      if (!cancelled) setLinkedClassError(error instanceof Error ? error.message : 'No se pudo consultar la clase escaneada.');
+    });
+    return () => { cancelled = true; };
+  }, [connected, ficha, isLearner, linkedSessionId]);
   const session = link
-    ? sessions.find((candidate) => candidate.id === link.sessionId)
+    ? linkedClass?.id === link.sessionId ? linkedClass : undefined
     : liveSessions.find((candidate) => candidate.id === selectedSessionId) ?? liveSessions[0];
   const sessionId = link?.sessionId ?? session?.id;
 
@@ -112,21 +129,25 @@ export function AttendanceQrScreen({
   const qr = published?.sessionId === sessionId ? published?.qr : undefined;
   const expiresAt = qr ? new Date(qr.expira_en.replace(' ', 'T')).getTime() : 0;
   const activeQr = qr && expiresAt > now ? qr : undefined;
-  const token = link?.token ?? activeQr?.token;
+  const token = link ? (session?.status === SessionStatus.LIVE ? link.token : undefined) : activeQr?.token;
   let qrUrl: URL | undefined;
-  if (sessionId && activeQr) {
-    try {
-      qrUrl = new URL('/', isInstructor ? originInput.trim() : window.location.origin);
-      if (!['http:', 'https:'].includes(qrUrl.protocol)) qrUrl = undefined;
-      qrUrl?.searchParams.set('session', sessionId);
-      qrUrl?.searchParams.set('token', activeQr.token);
-    } catch {
-      qrUrl = undefined;
+  let accessUrl: URL | undefined;
+  try {
+    const candidate = new URL('/acceso', isInstructor ? originInput.trim() : window.location.origin);
+    if (['http:', 'https:'].includes(candidate.protocol) && !candidate.username && !candidate.password) {
+      accessUrl = candidate;
     }
+  } catch {
+    // Keep the publish button disabled until the address is valid.
+  }
+  if (sessionId && activeQr && accessUrl) {
+    qrUrl = accessUrl;
+    qrUrl.searchParams.set('session', sessionId);
+    qrUrl.searchParams.set('token', activeQr.token);
   }
 
   const publish = async () => {
-    if (!isInstructor || !sessionId || busy) return;
+    if (!isInstructor || !sessionId || !accessUrl || busy) return;
     setBusy(true);
     setIssue(null);
     try {
@@ -182,16 +203,38 @@ export function AttendanceQrScreen({
           <>
             {!link && liveSessions.length > 0 && (
               <label className="block space-y-2 text-sm font-semibold">
-                <span>Sesión de clase</span>
+                <span>{isLearner ? `Clases de la ficha ${ficha}` : 'Sesión de clase'}</span>
                 <select className="modern-input w-full" value={sessionId} disabled={busy} onChange={(event) => onSelectSession(event.target.value)}>
                   {liveSessions.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>{candidate.title} · {candidate.room}</option>
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.cohortCode} · {candidate.title} · {candidate.instructor} · {candidate.room}
+                    </option>
                   ))}
                 </select>
               </label>
             )}
-            {link && session && <p className="font-semibold">{session.title} · {session.room}</p>}
-            {!sessionId && <p role="status" className="text-slate-700">No hay sesiones activas.</p>}
+            {session && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="font-semibold text-[#142B49]">{session.title}</p>
+                <p className="text-sm text-slate-700">
+                  Ficha {session.cohortCode} · {session.instructor} · {session.room} · {session.startTime}–{session.endTime}
+                </p>
+              </div>
+            )}
+            {isLearner && !ficha && <p role="status">Agrega el número de ficha en Mi perfil para ver tus clases.</p>}
+            {link && linkedClassError && <p role="alert" className="text-rose-800">{linkedClassError}</p>}
+            {link && isLearner && ficha && !session && !linkedClassError && <p role="status">Consultando la clase…</p>}
+            {link && session?.status === SessionStatus.COMPLETED && <p role="status">Esta clase ya está cerrada.</p>}
+            {!sessionId && (!isLearner || ficha) && (
+              <p role="status" className="text-slate-700">
+                {isLearner ? `No hay clases activas para la ficha ${ficha}.` : 'No hay sesiones activas.'}
+              </p>
+            )}
+            {isLearner && ficha && !link && (
+              <button type="button" onClick={onRefreshSessions} className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-[#00324d]">
+                Actualizar mis clases
+              </button>
+            )}
             {isInstructor && sessionId && (
               <div className="space-y-3">
                 <label className="block space-y-2 text-sm font-semibold">
@@ -203,7 +246,8 @@ export function AttendanceQrScreen({
                     Para escanear desde otro dispositivo, introduce la dirección de red o HTTPS donde esté disponible AcadeQR.
                   </p>
                 )}
-                <button type="button" onClick={() => void publish()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#00324d] px-4 text-sm font-bold !text-white hover:bg-[#124b69] disabled:opacity-60 cursor-pointer">
+                {!accessUrl && <p role="status" className="text-sm text-amber-800">Ingresa una dirección HTTP o HTTPS válida.</p>}
+                <button type="button" onClick={() => void publish()} disabled={busy || !accessUrl} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#00324d] px-4 text-sm font-bold !text-white hover:bg-[#124b69] disabled:opacity-60 cursor-pointer">
                   <QrCode className="size-4" aria-hidden="true" />
                   <span>{busy ? 'Generando…' : activeQr ? 'Generar un QR nuevo' : 'Generar código QR'}</span>
                 </button>
@@ -212,10 +256,14 @@ export function AttendanceQrScreen({
             {activeQr && qrUrl && (
               <div className="flex flex-col items-center gap-2 rounded-xl border border-slate-200 bg-white p-4">
                 <AttendanceQrImage url={qrUrl.href} />
-                <p className="text-sm font-medium text-slate-600">Vence a las {formatsTime.format(expiresAt)}</p>
+                <p className="text-sm font-medium text-slate-600">
+                  Vence a las {formatsTime.format(expiresAt)} · Quedan {Math.ceil((expiresAt - now) / 1000)} s
+                </p>
               </div>
             )}
-            {isInstructor && activeQr && !qrUrl && <p role="status">Escribe una dirección HTTP o HTTPS válida para mostrar el QR.</p>}
+            {isInstructor && qr && !activeQr && (
+              <p role="status" className="text-sm text-amber-800">El QR venció. Genera uno nuevo para continuar.</p>
+            )}
             {sessionId && !activeQr && !link && !isInstructor && (
               <p role="status" className="text-slate-700">Esperando un QR vigente del instructor.</p>
             )}

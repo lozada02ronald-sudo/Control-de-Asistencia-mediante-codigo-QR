@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ApiError,
   apiClient,
   getStoredJwtToken,
   mapApiSessionToClassSession,
@@ -174,7 +175,10 @@ export default function App() {
     /^\/acceso\/?$/.test(window.location.pathname);
   const [activeScreen, setActiveScreen] = useState<AppScreen>(() => {
     if (portalType === 'admin') return 'admin';
-    return isPublicAccessPage && !currentUser ? 'acceso' : 'landing';
+    if (!isPublicAccessPage) return 'landing';
+    if (getStoredJwtToken() && currentUser?.role === 'INSTRUCTOR') return 'overview';
+    if (getStoredJwtToken() && currentUser?.role === 'APRENDIZ') return 'scanner';
+    return 'acceso';
   });
   const [activeSessionId, setActiveSessionId] = useState<string>(
     () => sessions[0]?.id ?? 'ses-2841'
@@ -182,6 +186,7 @@ export default function App() {
   const [attendanceLink, setAttendanceLink] = useState<AttendanceLink | null>(null);
   const [verifiedAdmin, setVerifiedAdmin] = useState<{ id: string; token: string } | null>(null);
   const userId = currentUser?.id;
+  const userFicha = currentUser?.ficha;
   const serverToken = getStoredJwtToken();
   const isPrivatePortal = portalType === 'admin';
   const isAdmin = isPrivatePortal && currentUser?.role === 'ADMIN' &&
@@ -207,6 +212,7 @@ export default function App() {
   }, [activeScreen]);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [pythonOnline, setPythonOnline] = useState(false);
+  const [sessionRefresh, setSessionRefresh] = useState(0);
 
   const showToast = (message: string, type: 'default' | 'error' = 'default') => {
     const id = `toast-${Date.now()}`;
@@ -245,33 +251,48 @@ export default function App() {
                 campus: me.usuario.sede ?? prev?.campus,
                 companyName: prev?.companyName,
               }));
+              if (isPublicAccessPage && me.usuario.rol !== 'ADMIN') {
+                const screen = me.usuario.rol === 'INSTRUCTOR' ? 'overview' : 'scanner';
+                setActiveScreen((previous) => previous === 'acceso' ? screen : previous);
+              }
             }
+          } catch (error) {
+            if (!cancelled && error instanceof ApiError && [401, 403].includes(error.status)) {
+              setStoredJwtToken(null);
+              clearAuthCookies();
+              try {
+                localStorage.removeItem(authStorageKey);
+              } catch {
+                // Browser storage can be unavailable.
+              }
+              setVerifiedAdmin(null);
+              setCurrentUser(null);
+              if (isPublicAccessPage) setActiveScreen('acceso');
+            }
+            return;
+          }
+          try {
             const res = await apiClient.sessions.list();
-            if (!cancelled && Array.isArray(res?.sesiones) && res.sesiones.length > 0) {
+            if (!cancelled && Array.isArray(res?.sesiones)) {
               const detailed = await Promise.all(
-                res.sesiones.slice(0, 12).map(async (s) => {
+                res.sesiones.map(async (s) => {
                   try {
                     const detail = await apiClient.sessions.detail(s.id);
-                    return mapApiSessionToClassSession(s, detail.asistencias);
+                    return mapApiSessionToClassSession(s, detail.asistencias, detail.aprendices);
                   } catch {
                     return mapApiSessionToClassSession(s);
                   }
                 })
               );
-              if (!cancelled && detailed.length > 0) {
+              if (!cancelled) {
                 setSessions(detailed);
                 setActiveSessionId((cur) =>
-                  detailed.some((d) => d.id === cur) ? cur : detailed[0].id
+                  detailed.some((d) => d.id === cur) ? cur : detailed[0]?.id ?? ''
                 );
               }
             }
           } catch {
-            // Token expired or invalid; keep local fallback without disrupting UI
-            if (!cancelled) {
-              setStoredJwtToken(null);
-              setVerifiedAdmin(null);
-              if (portalType === 'admin') setCurrentUser(null);
-            }
+            // Session list failures do not invalidate the authenticated account.
           }
         }
       })
@@ -281,7 +302,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [portalType, serverToken, userId]);
+  }, [authStorageKey, isPublicAccessPage, portalType, serverToken, sessionRefresh, userFicha, userId]);
 
   useEffect(() => {
     try {
@@ -336,10 +357,17 @@ export default function App() {
   }, []);
 
   const activeSession = useMemo(() => {
-    return sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
-  }, [sessions, activeSessionId]);
+    const available = currentUser?.role === 'INSTRUCTOR' && serverToken
+      ? sessions.filter((session) => session.instructorId === currentUser.id)
+      : sessions;
+    return available.find((session) => session.id === activeSessionId) ?? available[0];
+  }, [sessions, activeSessionId, currentUser, serverToken]);
 
   const handleCreateSession = async (newSession: ClassSession) => {
+    if (!serverToken && import.meta.env.VITE_REQUIRE_SERVER_ACCOUNTS !== 'false') {
+      showToast('Inicia sesión con tu cuenta institucional para crear una sesión con QR.', 'error');
+      return false;
+    }
     let session = newSession;
     if (serverToken) {
       try {
@@ -354,10 +382,10 @@ export default function App() {
           geocerca_metros: newSession.geofenceRadiusMeters,
           gracia_minutos: newSession.gracePeriodMinutes,
         });
-        session = { ...newSession, id: result.sesion_id, instructorId: currentUser?.id, learners: [], records: [] };
+        session = { ...newSession, id: result.sesion_id, instructorId: currentUser?.id, instructor: currentUser?.name ?? newSession.instructor, learners: [], records: [] };
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'No se pudo crear la sesión.', 'error');
-        return;
+        return false;
       }
     }
     setSessions((previous) => [session, ...previous]);
@@ -365,6 +393,7 @@ export default function App() {
     setActiveScreen('projector');
     playFeedbackTone(true);
     showToast('Sesión creada.');
+    return true;
   };
 
   const handleUpdateSessionSettings = (
@@ -503,6 +532,7 @@ export default function App() {
   };
 
   const handleExportCsv = () => {
+    if (!activeSession) return;
     downloadAttendanceCsv(activeSession);
     playFeedbackTone(true);
     showToast(`CSV exportado para ${activeSession.cohortCode}`);
@@ -524,7 +554,7 @@ export default function App() {
   const handleSimulateSecurityBreach = () => {
     const spoofLog: ScanEventLog = {
       id: `alert-${Date.now()}`,
-      sessionId: activeSession.id,
+      sessionId: activeSession?.id ?? '',
       learnerName: 'DISPOSITIVO NO AUTORIZADO',
       nationalId: 'IP 190.158.42.11',
       outcome: 'DENIED',
@@ -594,9 +624,6 @@ export default function App() {
       avatarUrl: user.avatarUrl ?? getUserAvatar(user.email) ?? getUserAvatar(user.id),
     };
     setCurrentUser(resolvedUser);
-    if (isPublicAccessPage) {
-      window.history.replaceState(null, '', '/');
-    }
     try {
       localStorage.setItem(authStorageKey, JSON.stringify(resolvedUser));
     } catch {
@@ -683,7 +710,7 @@ export default function App() {
     }
     setStoredJwtToken(null);
     clearAuthCookies();
-    setActiveScreen(portalType === 'admin' ? 'admin' : 'landing');
+    setActiveScreen(portalType === 'admin' ? 'admin' : isPublicAccessPage ? 'acceso' : 'landing');
     setVerifiedAdmin(null);
     setAttendanceLink(null);
     if (attendanceLink) window.history.replaceState(null, '', '/');
@@ -714,7 +741,7 @@ export default function App() {
 
   const refreshAttendance = (sessionId: string) => {
     apiClient.sessions.detail(sessionId).then((result) => {
-      const updated = mapApiSessionToClassSession(result.sesion, result.asistencias);
+      const updated = mapApiSessionToClassSession(result.sesion, result.asistencias, result.aprendices);
       setSessions((previous) => previous.some((session) => session.id === sessionId)
         ? previous.map((session) => session.id === sessionId ? updated : session)
         : [updated, ...previous]);
@@ -724,17 +751,17 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (activeScreen !== 'roster' || !serverToken) return;
+    if (activeScreen !== 'roster' || !serverToken || !activeSession) return;
     let cancelled = false;
     apiClient.sessions.detail(activeSession.id).then((result) => {
       if (cancelled) return;
-      const loaded = mapApiSessionToClassSession(result.sesion, result.asistencias);
+      const loaded = mapApiSessionToClassSession(result.sesion, result.asistencias, result.aprendices);
       setSessions((previous) => previous.map((session) => session.id === loaded.id ? loaded : session));
     }).catch(() => {
       if (!cancelled) showToast('No se pudo actualizar el listado desde el servidor.', 'error');
     });
     return () => { cancelled = true; };
-  }, [activeScreen, activeSession.id, serverToken]);
+  }, [activeScreen, activeSession?.id, serverToken]);
 
   if (activeScreen === 'landing') {
     return (
@@ -1000,6 +1027,7 @@ export default function App() {
             {activeScreen === 'overview' && currentUser.role !== 'APRENDIZ' && (
               <OverviewScreen
                 sessions={instructorSessions}
+                instructorName={currentUser.role === 'INSTRUCTOR' && serverToken ? currentUser.name : undefined}
                 onSelectSessionForProjector={(id) => {
                   setActiveSessionId(id);
                   setActiveScreen('projector');
@@ -1018,10 +1046,15 @@ export default function App() {
 
             {(activeScreen === 'projector' || activeScreen === 'scanner') && (
               <AttendanceQrScreen
-                sessions={currentUser.role === 'INSTRUCTOR' ? instructorSessions : sessions}
+                sessions={currentUser.role === 'INSTRUCTOR' ? instructorSessions : sessions.filter((session) =>
+                  currentUser.role !== 'APRENDIZ' ||
+                  (currentUser.ficha && session.cohortCode.trim().split('-').at(-1) === currentUser.ficha)
+                )}
                 selectedSessionId={activeSessionId}
                 onSelectSession={setActiveSessionId}
                 role={currentUser.role}
+                ficha={currentUser.ficha}
+                onRefreshSessions={() => setSessionRefresh((previous) => previous + 1)}
                 connected={Boolean(serverToken)}
                 link={activeScreen === 'scanner' ? attendanceLink : null}
                 onAttendanceRecorded={refreshAttendance}
@@ -1067,7 +1100,7 @@ export default function App() {
               />
             )}
 
-            {activeScreen === 'roster' && currentUser.role !== 'APRENDIZ' && (
+            {activeScreen === 'roster' && currentUser.role !== 'APRENDIZ' && activeSession && (
               <RosterScreen
                 sessions={instructorSessions}
                 activeSession={activeSession}
@@ -1076,6 +1109,9 @@ export default function App() {
                 onAddLearner={handleAddLearner}
                 allowManualOverride={adminConfig.allowManualOverride}
               />
+            )}
+            {activeScreen === 'roster' && currentUser.role !== 'APRENDIZ' && !activeSession && (
+              <p role="status" className="glass-panel rounded-2xl p-5">Crea una clase en Resumen para consultar el listado de su ficha.</p>
             )}
 
             {activeScreen === 'modules' && isAdmin && (
@@ -1122,7 +1158,7 @@ export default function App() {
           <span><strong className="text-[#142B49]">AcadeQR</strong> · Sistema de Gestión de Asistencia · ADSO SENA</span>
           {currentUser && (
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              {activeScreen === 'projector' && (
+              {activeScreen === 'projector' && activeSession && (
                 <span className="font-mono-tabular text-slate-800 font-semibold">{activeSession.cohortCode} · {activeSession.room}</span>
               )}
               <span className="inline-flex items-center gap-2">

@@ -1176,6 +1176,19 @@ def set_instructor_status(usuario_id: str, req: InstructorStatusRequest, current
 # ==========================================================
 # 4. Operaciones CRUD: Sesiones de Clase
 # ==========================================================
+def session_ficha(cohort_code: str) -> str:
+    return cohort_code.strip().rsplit("-", 1)[-1]
+
+
+def require_session_access(session: dict, user: dict) -> None:
+    if user["rol"] == "APRENDIZ":
+        ficha = user.get("ficha")
+        if not ficha or ficha != session_ficha(session["codigo_cohorte"]):
+            raise HTTPException(status_code=403, detail="Esta clase pertenece a otra ficha. Revisa el número de ficha en tu perfil.")
+    elif user["rol"] == "INSTRUCTOR" and session["instructor_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Esta clase pertenece a otro instructor.")
+
+
 @app.get("/api/sesiones", tags=["Sesiones de Clase"], summary="Listar sesiones de clase")
 def list_sessions(
     activa: Optional[bool] = Query(None, description="Filtrar por sesiones activas"),
@@ -1194,6 +1207,15 @@ def list_sessions(
                 WHERE 1=1
             """
             params = []
+            if current_user["rol"] == "APRENDIZ":
+                ficha = current_user.get("ficha")
+                if not ficha:
+                    return {"total": 0, "sesiones": []}
+                query += " AND (TRIM(s.codigo_cohorte) = %s OR TRIM(s.codigo_cohorte) LIKE %s)"
+                params.extend((ficha, f"%-{ficha}"))
+            elif current_user["rol"] == "INSTRUCTOR":
+                query += " AND s.instructor_id = %s"
+                params.append(current_user["id"])
             if activa is not None:
                 query += " AND s.activa = %s"
                 params.append(1 if activa else 0)
@@ -1226,6 +1248,19 @@ def get_session_detail(sesion_id: str, current_user: dict = Depends(get_current_
             session = cursor.fetchone()
             if not session:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+            require_session_access(session, current_user)
+
+            roster = []
+            if current_user["rol"] != "APRENDIZ":
+                cursor.execute(
+                    """
+                    SELECT id AS aprendiz_id, nombre AS aprendiz_nombre, documento
+                    FROM usuarios WHERE rol = 'APRENDIZ' AND activo = 1 AND ficha = %s
+                    ORDER BY nombre, id
+                    """,
+                    (session_ficha(session["codigo_cohorte"]),),
+                )
+                roster = cursor.fetchall()
 
             # Obtener registros de asistencia asociados
             learner_id = current_user["id"] if current_user["rol"] == "APRENDIZ" else None
@@ -1257,6 +1292,7 @@ def get_session_detail(sesion_id: str, current_user: dict = Depends(get_current_
             return {
                 "sesion": session,
                 "qr_activo": qr_actual,
+                "aprendices": roster,
                 "total_asistencias": len(asistencias),
                 "asistencias": asistencias,
             }
@@ -1399,6 +1435,11 @@ def get_active_qr(sesion_id: str, current_user: dict = Depends(get_current_user)
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            cursor.execute("SELECT codigo_cohorte, instructor_id FROM sesiones WHERE id = %s", (sesion_id,))
+            session = cursor.fetchone()
+            if not session:
+                raise HTTPException(status_code=404, detail="Sesión no encontrada.")
+            require_session_access(session, current_user)
             cursor.execute(
                 """
                 SELECT q.token, q.expira_en, q.creado_en
@@ -1534,6 +1575,7 @@ def scan_and_verify_attendance(req: AttendanceScanRequest, current_user: dict = 
             session = cursor.fetchone()
             if not session:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada.")
+            require_session_access(session, current_user)
             if not session["activa"]:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La sesión ya no está activa para registros.")
 

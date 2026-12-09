@@ -75,9 +75,8 @@ async function requestJson<T>(
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     payload = await response.json();
-  } else {
-    const text = await response.text();
-    payload = text ? { detail: text } : null;
+  } else if (response.ok) {
+    throw new ApiError(503, 'El servicio no está disponible. Intenta nuevamente.');
   }
 
   if (!response.ok) {
@@ -191,7 +190,10 @@ export interface ApiSessionDetailResponse {
   qr_activo: { token: string; expira_en: string; revocado: number } | null;
   total_asistencias: number;
   asistencias: ApiAttendanceRow[];
+  aprendices?: ApiRosterLearner[];
 }
+
+type ApiRosterLearner = Pick<ApiAttendanceRow, 'aprendiz_id' | 'aprendiz_nombre' | 'documento'>;
 
 export interface CreateSessionPayload {
   codigo_cohorte: string;
@@ -276,9 +278,11 @@ function mapApiMethod(metodo?: string | null): CheckInMethod {
 
 export function mapApiSessionToClassSession(
   row: ApiSessionRow,
-  asistencias: ApiAttendanceRow[] = []
+  asistencias: ApiAttendanceRow[] = [],
+  roster: ApiRosterLearner[] = []
 ): ClassSession {
-  const learners: Learner[] = asistencias.map((a, idx) => ({
+  const members = new Map([...roster, ...asistencias].map((learner) => [learner.aprendiz_id, learner]));
+  const learners: Learner[] = [...members.values()].map((a, idx) => ({
     id: a.aprendiz_id,
     fullName: a.aprendiz_nombre || `Aprendiz ${a.aprendiz_id}`,
     nationalId: a.documento || '—',
@@ -286,7 +290,17 @@ export function mapApiSessionToClassSession(
     avatarColor: AVATAR_COLORS[idx % AVATAR_COLORS.length],
   }));
 
-  const records: AttendanceRecord[] = asistencias.map((a) => {
+  const attendanceByLearner = new Map(asistencias.map((record) => [record.aprendiz_id, record]));
+  const records: AttendanceRecord[] = learners.map(({ id }) => {
+    const a = attendanceByLearner.get(id);
+    if (!a) return {
+      learnerId: id,
+      status: AttendanceStatus.ABSENT,
+      checkedInAt: null,
+      method: CheckInMethod.NONE,
+      distanceMeters: null,
+      tokenSignature: null,
+    };
     const dt = a.registrado_en ? new Date(a.registrado_en) : null;
     const validDt = dt && !Number.isNaN(dt.getTime()) ? dt : null;
     return {
@@ -337,6 +351,12 @@ export const apiClient = {
     }>('/api/health', { method: 'GET' }, false),
 
   auth: {
+    identify: (email: string, signal: AbortSignal) =>
+      requestJson<{ found: boolean; nombre?: string; rol?: ApiUser['rol']; activo?: boolean }>(
+        `/api/auth/identify?email=${encodeURIComponent(email)}`,
+        { signal },
+        false
+      ),
     me: () => requestJson<{ usuario: ApiUser }>('/api/auth/me', { method: 'GET' }, true),
     activateInstructor: (token: string, password: string) =>
       requestJson<{ mensaje: string }>('/api/auth/activar-instructor', {

@@ -21,15 +21,17 @@ import { SessionField, validateSessionForm } from '../utils/validators';
 
 interface OverviewScreenProps {
   sessions: ClassSession[];
+  instructorName?: string;
   onSelectSessionForProjector: (sessionId: string) => void;
   onSelectSessionForRoster: (sessionId: string) => void;
-  onCreateSession: (newSession: ClassSession) => void;
+  onCreateSession: (newSession: ClassSession) => Promise<boolean>;
   onUpdateSessionStatus?: (sessionId: string, status: SessionStatus) => void;
   onResetDemoData?: () => void;
 }
 
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   sessions,
+  instructorName,
   onSelectSessionForProjector,
   onSelectSessionForRoster,
   onCreateSession,
@@ -40,12 +42,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const debouncedSearch = useDebouncedValue(searchQuery, 250);
   const [statusFilter, setStatusFilter] = useState<'ALL' | SessionStatus>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [creatingSession, setCreatingSession] = useState(false);
   const createDialogRef = useRef<HTMLDialogElement | null>(null);
 
-  const [cohortCode, setCohortCode] = useState('COH-5120');
+  const [cohortCode, setCohortCode] = useState('');
   const [title, setTitle] = useState('');
   const [department, setDepartment] = useState('Automatización Industrial');
-  const [instructor, setInstructor] = useState('');
+  const [enteredInstructor, setInstructor] = useState('');
+  const instructor = instructorName ?? enteredInstructor;
   const [room, setRoom] = useState('');
   const [campus] = useState('Sede Técnica Norte');
   const [startTime, setStartTime] = useState('14:00');
@@ -140,8 +144,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     });
   }, [sessions, statusFilter, debouncedSearch]);
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingSession) return;
     const validation = validateSessionForm(currentFormInput);
     if (!validation.valid) {
       setFormErrors(validation.errors);
@@ -188,7 +193,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       })),
     };
 
-    onCreateSession(newSession);
+    setCreatingSession(true);
+    const created = await onCreateSession(newSession).finally(() => setCreatingSession(false));
+    if (!created) return;
     setTitle('');
     setInstructor('');
     setRoom('');
@@ -550,7 +557,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label htmlFor="session-cohort" className="block text-xs font-semibold text-slate-400 mb-1.5">
-                  Código de Cohorte *
+                  Número de ficha *
                 </label>
                 <input
                   id="session-cohort"
@@ -566,7 +573,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                   onBlur={() => handleFieldBlur('cohortCode')}
                   aria-invalid={Boolean(formErrors.cohortCode)}
                   aria-describedby={formErrors.cohortCode ? 'err-cohortCode' : undefined}
-                  placeholder="Ej. COH-5120"
+                  placeholder="Ej. 2879654"
                   className="modern-input w-full text-sm font-mono-tabular"
                 />
                 {formErrors.cohortCode && (
@@ -640,6 +647,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
                   type="text"
                   required
                   value={instructor}
+                  readOnly={Boolean(instructorName)}
                   onChange={(e) => {
                     setInstructor(e.target.value);
                     clearFieldErrorIfFixed('instructor', { instructor: e.target.value });
@@ -778,6 +786,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
               </button>
               <button
                 type="submit"
+                disabled={creatingSession}
                 className="h-10 px-5 rounded-xl bg-brand-600 hover:bg-brand-700 text-slate-950 font-bold text-sm cursor-pointer"
               >
                 Activar Sesión

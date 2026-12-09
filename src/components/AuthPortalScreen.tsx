@@ -47,7 +47,7 @@ const USERS_STORAGE_KEY = 'acadeqr_registered_users_v1';
 const LOCKOUT_STORAGE_KEY = 'acadeqr_auth_lockout_v1';
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 60;
-const requireServerAccounts = import.meta.env.VITE_REQUIRE_SERVER_ACCOUNTS === 'true';
+const requireServerAccounts = import.meta.env.VITE_REQUIRE_SERVER_ACCOUNTS !== 'false';
 
 interface StoredAccount extends AuthUserSession {
   passwordHash?: string;
@@ -194,6 +194,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   // Brute-force lockout state
   const [lockSecondsLeft, setLockSecondsLeft] = useState<number>(0);
@@ -241,21 +242,16 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       setIdentifiedUser(null);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/auth/identify?email=${encodeURIComponent(trimmed)}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled) {
-            setIdentifiedUser(data);
-            return;
-          }
-        }
+        const data = await apiClient.auth.identify(trimmed, controller.signal);
+        if (!controller.signal.aborted) setIdentifiedUser(data);
+        return;
       } catch {
         // Fallback offline para entornos estáticos
       }
-      if (cancelled) return;
+      if (controller.signal.aborted || requireServerAccounts || isAdminPortal) return;
       const localMatch = loadAccounts().find((acc) => acc.email.toLowerCase() === trimmed);
       if (localMatch) {
         setIdentifiedUser({ found: true, nombre: localMatch.name, rol: localMatch.role, activo: true });
@@ -271,10 +267,10 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       setIdentifiedUser(demo ? { found: true, ...demo, activo: true } : { found: false });
     }, 280);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [email, mode]);
+  }, [email, isAdminPortal, mode]);
 
   // Recovery fields
   const [recoverEmail, setRecoverEmail] = useState('');
@@ -342,6 +338,8 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     setError(null);
     setNotice(null);
 
@@ -412,8 +410,6 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               email: normalizedEmail,
               password,
               rol: 'APRENDIZ',
-              programa: chosenSession?.title,
-              sede: chosenSession?.campus,
             });
           }
           if (!data.access_token || !data.usuario) {
@@ -430,7 +426,6 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             nationalId: user.documento ?? undefined,
             ficha: user.ficha ?? undefined,
             role: user.rol,
-            programId: chosenSession?.id,
             programName: user.programa ?? undefined,
             campus: user.sede ?? undefined,
           });
@@ -469,61 +464,38 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
 
       // Try live backend authentication with JWT
       try {
-        const apiRes = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: normalizedEmail,
-            password,
-          }),
-        });
-        if (apiRes.ok) {
-          const apiData = await apiRes.json();
-          if (apiData.access_token && apiData.usuario) {
-            const user = apiData.usuario;
-            if (isAdminPortal && user.rol !== 'ADMIN') {
-              registerFailedAttempt();
-              return;
-            }
-            setStoredJwtToken(apiData.access_token);
-            saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
-            completeLogin({
-              id: user.id,
-              name: user.nombre,
-              email: user.email,
-              role: user.rol,
-              nationalId: user.documento ?? undefined,
-              ficha: user.ficha ?? undefined,
-              programName: user.programa ?? undefined,
-              campus: user.sede ?? undefined,
-            });
-            return;
-          }
+        const { access_token, usuario: user } = await apiClient.auth.login(normalizedEmail, password);
+        if (!access_token || !user || !['ADMIN', 'INSTRUCTOR', 'APRENDIZ'].includes(user.rol)) {
+          throw new ApiError(503, 'El servidor no devolvió una sesión válida.');
         }
-        if (isAdminPortal || requireServerAccounts) {
-          if (apiRes.status >= 500) {
-            setError('El servidor de cuentas no está disponible.');
-            return;
-          }
-          if (apiRes.status === 403) {
-            const errData = await apiRes.json().catch(() => null);
-            setError(errData?.detail || 'Tu usuario se encuentra inactivo.');
-            return;
-          }
-          if (identifiedUser && !identifiedUser.found) {
-            setError('No existe una cuenta registrada con ese correo. Usa "Crear cuenta" para registrarte.');
-            return;
-          }
-          if (identifiedUser?.found && identifiedUser.nombre && identifiedUser.rol) {
-            setError(`Contraseña incorrecta para ${identifiedUser.nombre} (${identifiedUser.rol}).`);
-            return;
-          }
-          registerFailedAttempt();
+        if (isAdminPortal && user.rol !== 'ADMIN') {
+          setError('Ingresa con tu cuenta en el portal de acceso.');
           return;
         }
-      } catch {
+        setStoredJwtToken(access_token);
+        saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
+        completeLogin({
+          id: user.id,
+          name: user.nombre,
+          email: user.email,
+          role: user.rol,
+          nationalId: user.documento ?? undefined,
+          ficha: user.ficha ?? undefined,
+          programName: user.programa ?? undefined,
+          campus: user.sede ?? undefined,
+        });
+        return;
+      } catch (error) {
         if (isAdminPortal || requireServerAccounts) {
-          setError('El servidor de cuentas no está disponible.');
+          if (error instanceof ApiError && error.status === 401) {
+            registerFailedAttempt();
+          } else if (error instanceof ApiError && error.status === 403) {
+            setError(error.detail);
+          } else if (error instanceof ApiError && error.status === 422) {
+            setError('Verifica el formato de tu correo y vuelve a intentarlo.');
+          } else {
+            setError('No se pudo conectar con el servicio de cuentas. Intenta nuevamente.');
+          }
           return;
         }
       }
@@ -546,6 +518,8 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       registerFailedAttempt();
     } catch {
       setError('Ocurrió un error al procesar el acceso. Intenta nuevamente.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1233,13 +1207,17 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                     maxLength={20}
                     required
                     value={ficha}
+                    aria-describedby="auth-ficha-help"
                     onChange={(event) => setFicha(event.target.value)}
                     placeholder="Ej. 2879654"
                     className="modern-input w-full text-sm"
                   />
+                  <p id="auth-ficha-help" className="text-xs text-slate-600">
+                    Usa el número oficial de tu ficha. Con esta cuenta podrás entrar a las clases de todos sus instructores.
+                  </p>
                 </div>
 
-                {sessions.length > 0 && (
+                {!requireServerAccounts && sessions.length > 0 && (
                   <div className="space-y-1.5">
                     <label htmlFor="auth-program" className="block text-sm font-semibold text-slate-300">
                       Programa y sede
@@ -1280,7 +1258,10 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   enterKeyHint="next"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setIdentifiedUser(null);
+                  }}
                   placeholder={isAdminPortal ? 'admin@sena.edu.co' : 'tu-correo@soy.sena.edu.co'}
                   className="modern-input w-full pl-10 text-sm"
                 />
@@ -1388,20 +1369,20 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             {!isAdminPortal && mode === 'login' && (
               <label className="campus-remember">
                 <input type="checkbox" checked={rememberEmail} onChange={(event) => setRememberEmail(event.target.checked)} />
-                Recordar mi sesión en este dispositivo
+                Recordar mi correo en este dispositivo
               </label>
             )}
 
             <button
               type="submit"
-              disabled={lockSecondsLeft > 0}
+              disabled={submitting || lockSecondsLeft > 0}
               className={`w-full h-12 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 lockSecondsLeft > 0
                   ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md shadow-blue-500/25'
               }`}
             >
-              {mode === 'register' ? (
+              {submitting ? 'Procesando…' : mode === 'register' ? (
                 <>
                   <UserPlus className="w-4 h-4" />
                   <span>Crear cuenta e ingresar</span>
