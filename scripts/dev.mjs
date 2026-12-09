@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,10 @@ async function startBackend() {
 
   const windows = process.platform === 'win32';
   const venv = fileURLToPath(new URL(windows ? '../backend/.venv/Scripts/python.exe' : '../backend/.venv/bin/python', import.meta.url));
-  const python = process.env.ACADEQR_PYTHON || (existsSync(venv) ? venv : windows ? 'python' : 'python3');
+  const venvReady =
+    existsSync(venv) &&
+    spawnSync(venv, ['-c', 'import uvicorn, fastapi, pymysql, bcrypt, jwt'], { stdio: 'ignore' }).status === 0;
+  const python = process.env.ACADEQR_PYTHON || (venvReady ? venv : windows ? 'python' : 'python3');
   let startupError;
   backend = spawn(python, ['-m', 'uvicorn', '--app-dir', 'backend', 'app:app', '--host', '127.0.0.1', '--port', '4180'], {
     cwd: root,

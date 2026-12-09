@@ -21,6 +21,7 @@ from pathlib import Path
 _TMP_DB = Path(tempfile.gettempdir()) / f"acadeqr_mvp_func_{os.getpid()}.db"
 os.environ["FORCE_SQLITE"] = "true"
 os.environ["SQLITE_DB_PATH"] = str(_TMP_DB)
+os.environ["ACADEQR_SEED_DEMO"] = "true"
 
 from fastapi.testclient import TestClient  # noqa: E402
 import app as backend_app  # noqa: E402
