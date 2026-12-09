@@ -31,4 +31,6 @@ La batería Python utiliza una base SQLite temporal, independiente de las cuenta
 - Integración y usabilidad automatizadas: 8 de 8 pruebas aprobadas. La comprobación de tipos y la compilación finalizaron correctamente.
 - Formulario publicado: ingreso y registro a 390 px sin desbordamiento horizontal.
 - Uvicorn local con SQLite: registro, acceso HTTP y nuevo ingreso de la misma cuenta tras el reinicio.
+- Uvicorn local con XAMPP: `/acceso` respondió HTTP 200 y `/api/health` confirmó `conectado_mysql_xampp` en `acadeqr_db`. En una prueba aislada, un fallo de conexión en modo MySQL obligatorio devolvió HTTP 503 sin consultar SQLite.
+- Perfiles existentes: los aprendices sin ficha pueden abrir el formulario de perfil desde el enlace QR y regresar a la misma clase al guardarla. La ficha debe coincidir con la que registró el instructor.
 - Servidor público: el enlace de AI Studio responde y su API informa almacenamiento en memoria. La prueba de persistencia local no acredita persistencia en ese dominio.

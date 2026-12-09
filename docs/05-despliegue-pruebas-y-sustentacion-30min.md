@@ -6,6 +6,12 @@ El proyecto incluye `Dockerfile.mvp` y `render.yaml`. La imagen compila React y 
 
 Mantén `ACADEQR_SEED_DEMO=false` en producción. Configura una clave de sesión estable mediante `JWT_SECRET` y usa el almacenamiento persistente antes de habilitar el registro público. Protege las copias de seguridad y comprueba una restauración en una instancia aislada. Si se usa MySQL, verifica el esquema y configura el acceso mediante variables de entorno.
 
+## Servidor local con XAMPP
+
+Con MySQL iniciado en XAMPP, configura `backend/.env` a partir de `backend/.env.xampp.example`. Mantén `ACADEQR_REQUIRE_MYSQL=true` para conservar el vínculo con la base donde están las cuentas. El inicio unificado usa `npm run build` y `backend/.venv/Scripts/python.exe -m uvicorn --app-dir backend app:app --host 127.0.0.1 --port 4180`. Desde ese equipo abre `http://127.0.0.1:4180/acceso` y confirma el motor en `/api/health`.
+
+Un celular no puede abrir el `127.0.0.1` del computador. La prueba con cámara requiere que proyector y teléfono puedan acceder al mismo servidor web. En nube, comprueba el dominio HTTPS y el almacenamiento de esa instancia antes de registrar cuentas reales.
+
 ## Verificación del despliegue
 
 1. Confirma que el servidor desplegó el commit de `main` y abre `/api/health`.
