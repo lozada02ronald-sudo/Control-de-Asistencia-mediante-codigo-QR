@@ -699,6 +699,7 @@ export default function App() {
       // The in-memory profile was already updated.
     }
     persistAuthCookies(updated, serverToken);
+    if (attendanceLink && updated.ficha) setActiveScreen('scanner');
   };
 
   const handleLogout = () => {
@@ -1054,6 +1055,7 @@ export default function App() {
                 onSelectSession={setActiveSessionId}
                 role={currentUser.role}
                 ficha={currentUser.ficha}
+                onOpenProfile={() => setActiveScreen('my-profile')}
                 onRefreshSessions={() => setSessionRefresh((previous) => previous + 1)}
                 connected={Boolean(serverToken)}
                 link={activeScreen === 'scanner' ? attendanceLink : null}
@@ -1071,12 +1073,19 @@ export default function App() {
             )}
 
             {activeScreen === 'my-profile' && currentUser.role === 'APRENDIZ' && (
-              <LearnerProfileScreen
-                key={currentUser.id}
-                user={currentUser}
-                connected={Boolean(serverToken)}
-                onSaved={handleLearnerProfileSaved}
-              />
+              <>
+                {attendanceLink && (
+                  <button type="button" onClick={() => setActiveScreen('scanner')} className="mb-4 min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-[#00324d]">
+                    Volver a la clase del QR
+                  </button>
+                )}
+                <LearnerProfileScreen
+                  key={currentUser.id}
+                  user={currentUser}
+                  connected={Boolean(serverToken)}
+                  onSaved={handleLearnerProfileSaved}
+                />
+              </>
             )}
 
             {activeScreen === 'student-card' && (

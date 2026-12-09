@@ -196,6 +196,7 @@ security = HTTPBearer(auto_error=False)
 def get_db_connection():
     if os.getenv("FORCE_SQLITE", "").lower() in ("1", "true", "yes"):
         return get_sqlite_connection()
+    require_mysql = os.getenv("ACADEQR_REQUIRE_MYSQL", "").lower() in ("1", "true", "yes")
     try:
         return pymysql.connect(
             host=DB_HOST,
@@ -208,7 +209,12 @@ def get_db_connection():
             charset="utf8mb4",
             connect_timeout=2,
         )
-    except Exception:
+    except pymysql.MySQLError as error:
+        if require_mysql:
+            raise HTTPException(
+                status_code=503,
+                detail="No se pudo conectar a MySQL de XAMPP. Comprueba que MySQL esté iniciado.",
+            ) from error
         # Respaldo transparente en disco (SQLite) cuando XAMPP MySQL no está iniciado
         return get_sqlite_connection()
 

@@ -16,6 +16,7 @@ interface AttendanceQrScreenProps {
   onSelectSession: (id: string) => void;
   role: 'ADMIN' | 'INSTRUCTOR' | 'APRENDIZ';
   ficha?: string;
+  onOpenProfile: () => void;
   onRefreshSessions: () => void;
   connected: boolean;
   link?: AttendanceLink | null;
@@ -64,7 +65,7 @@ function AttendanceQrImage({ url }: { url: string }) {
 }
 
 export function AttendanceQrScreen({
-  sessions, selectedSessionId, onSelectSession, role, ficha, onRefreshSessions, connected, link, onAttendanceRecorded,
+  sessions, selectedSessionId, onSelectSession, role, ficha, onOpenProfile, onRefreshSessions, connected, link, onAttendanceRecorded,
 }: AttendanceQrScreenProps) {
   const isInstructor = role === 'INSTRUCTOR' && !link;
   const isLearner = role === 'APRENDIZ';
@@ -234,7 +235,14 @@ export function AttendanceQrScreen({
                 </p>
               </div>
             )}
-            {isLearner && !ficha && <p role="status">Agrega el número de ficha en Mi perfil para ver tus clases.</p>}
+            {isLearner && !ficha && (
+              <div className="space-y-2">
+                <p role="status">Agrega tu número oficial de ficha para acceder a las clases de tu grupo.</p>
+                <button type="button" onClick={onOpenProfile} className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-[#00324d]">
+                  Completar mi ficha
+                </button>
+              </div>
+            )}
             {link && linkedClassError && (
               <div className="space-y-2">
                 <p role="alert" className="text-rose-800">{linkedClassError}</p>
