@@ -100,6 +100,25 @@ export function AttendanceQrScreen({
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
+    if (!isInstructor) return;
+    if (!/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) return;
+    let cancelled = false;
+    fetch('/api/network-info')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.lan_ip || /^(localhost|127\.0\.0\.1)$/i.test(data.lan_ip)) return;
+        const port = window.location.port ? `:${window.location.port}` : '';
+        setOriginInput(`${window.location.protocol}//${data.lan_ip}${port}`);
+      })
+      .catch(() => {
+        // ignore
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isInstructor]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);

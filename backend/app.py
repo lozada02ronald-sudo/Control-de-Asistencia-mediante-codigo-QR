@@ -19,6 +19,7 @@ import io
 import os
 import secrets
 import smtplib
+import socket
 import sqlite3
 import ssl
 import threading
@@ -472,6 +473,22 @@ def health_check():
         },
         "docs_url": "/docs",
     }
+
+
+@app.get("/api/network-info", tags=["Autenticación"], summary="Detectar IP de red local para escaneo móvil")
+def get_network_info():
+    lan_ip = "127.0.0.1"
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        lan_ip = sock.getsockname()[0]
+        sock.close()
+    except Exception:
+        try:
+            lan_ip = socket.gethostbyname(socket.gethostname())
+        except Exception:
+            lan_ip = "127.0.0.1"
+    return {"lan_ip": lan_ip}
 
 
 # ==========================================================

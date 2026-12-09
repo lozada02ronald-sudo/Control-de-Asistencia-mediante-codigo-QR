@@ -5,7 +5,11 @@ Valida: /api/health, /api/auth/login, /api/auth/me, RBAC, /api/sesiones,
 """
 
 import datetime
+import os
 from unittest.mock import patch
+
+os.environ.setdefault("ACADEQR_SEED_DEMO", "true")
+
 from fastapi.testclient import TestClient
 
 import app as backend_app
@@ -30,9 +34,9 @@ class FakeCursor:
         if q.startswith("select count(*) as c from "):
             tbl = q.split("from ")[1].strip().strip("`")
             self._one = {"c": len(self.state.get(tbl, []))}
-        elif "from usuarios where email = %s" in q:
-            email = params[0]
-            self._one = next((u for u in self.state["usuarios"] if u["email"] == email), None)
+        elif "from usuarios where email = %s" in q or "from usuarios where lower(trim(replace" in q:
+            email = str(params[0]).strip().lower()
+            self._one = next((u for u in self.state["usuarios"] if str(u["email"]).strip().lower() == email), None)
         elif "from usuarios where id = %s" in q:
             uid = params[0]
             self._one = next((u for u in self.state["usuarios"] if u["id"] == uid), None)
@@ -162,6 +166,7 @@ def run_integration_suite():
                 "id": "lrn-01",
                 "nombre": "Estefanía Olaya",
                 "documento": "CC 1025889102",
+                "ficha": "5120",
                 "email": "estefania@soy.sena.edu.co",
                 "password_hash": admin_hash,
                 "rol": "APRENDIZ",
@@ -253,8 +258,8 @@ def run_integration_suite():
         assert r.status_code == 200, r.text
         qr_token = r.json()["token"]
 
-        r = client.get(f"/api/qr/active/{ses_id}", headers=learner_headers)
-        assert r.status_code == 200
+        r = client.get(f"/api/qr/active/{ses_id}", headers=instructor_headers)
+        assert r.status_code == 200, r.text
         assert r.json()["qr"]["token"] == qr_token
 
         r = client.post("/api/qr/generate", json={"data": qr_token, "size": 300})

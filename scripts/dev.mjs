@@ -33,7 +33,7 @@ async function startBackend() {
     spawnSync(venv, ['-c', 'import uvicorn, fastapi, pymysql, bcrypt, jwt'], { stdio: 'ignore' }).status === 0;
   const python = process.env.ACADEQR_PYTHON || (venvReady ? venv : windows ? 'python' : 'python3');
   let startupError;
-  backend = spawn(python, ['-m', 'uvicorn', '--app-dir', 'backend', 'app:app', '--host', '127.0.0.1', '--port', '4180'], {
+  backend = spawn(python, ['-m', 'uvicorn', '--app-dir', 'backend', 'app:app', '--host', '0.0.0.0', '--port', '4180'], {
     cwd: root,
     stdio: 'inherit',
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
