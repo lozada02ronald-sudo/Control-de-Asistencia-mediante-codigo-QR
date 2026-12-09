@@ -387,10 +387,13 @@ def run_functional_mvp_tests() -> None:
 
         # 9. Entrega SPA en producción cuando existe ../dist/index.html
         if (backend_app.FRONTEND_DIST / "index.html").exists():
-            for route in ("/", "/admin", "/activar-instructor"):
+            for route in ("/", "/acceso", "/admin", "/activar-instructor"):
                 spa_root = client.get(route)
                 assert spa_root.status_code == 200
                 assert "AcadeQR" in spa_root.text
+            mobile_link = client.get("/acceso", params={"session": sesion_id, "token": live_qr_token})
+            assert mobile_link.status_code == 200
+            assert "AcadeQR" in mobile_link.text
 
         print("PRUEBAS FUNCIONALES END-TO-END DEL MVP APROBADAS (9/9 escenarios OK)")
     finally:

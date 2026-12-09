@@ -71,6 +71,7 @@ export function AttendanceQrScreen({
   const liveSessions = sessions.filter((session) => session.status === SessionStatus.LIVE);
   const [linkedClass, setLinkedClass] = useState<ClassSession>();
   const [linkedClassError, setLinkedClassError] = useState<string>();
+  const [linkedClassRetry, setLinkedClassRetry] = useState(0);
   const linkedSessionId = link?.sessionId;
   useEffect(() => {
     setLinkedClass(undefined);
@@ -83,13 +84,14 @@ export function AttendanceQrScreen({
       if (!cancelled) setLinkedClassError(error instanceof Error ? error.message : 'No se pudo consultar la clase escaneada.');
     });
     return () => { cancelled = true; };
-  }, [connected, ficha, isLearner, linkedSessionId]);
+  }, [connected, ficha, isLearner, linkedSessionId, linkedClassRetry]);
   const session = link
     ? linkedClass?.id === link.sessionId ? linkedClass : undefined
     : liveSessions.find((candidate) => candidate.id === selectedSessionId) ?? liveSessions[0];
   const sessionId = link?.sessionId ?? session?.id;
 
   const [published, setPublished] = useState<{ sessionId: string; qr: PublishedQr } | null>(null);
+  const [qrReadError, setQrReadError] = useState<string>();
   const [issue, setIssue] = useState<{ sessionId?: string; message: string } | null>(null);
   const [confirmation, setConfirmation] = useState<{ sessionId: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,6 +104,7 @@ export function AttendanceQrScreen({
   }, []);
 
   useEffect(() => {
+    setQrReadError(undefined);
     if (!connected || !sessionId || link || busy) return;
     let disposed = false;
     let timer: number | undefined;
@@ -109,10 +112,20 @@ export function AttendanceQrScreen({
     async function loadCode(id: string) {
       try {
         const result = await apiClient.qr.active(id);
-        if (!disposed) setPublished(result.qr ? { sessionId: id, qr: result.qr } : null);
+        if (!disposed) {
+          setPublished(result.qr ? { sessionId: id, qr: result.qr } : null);
+          setQrReadError(undefined);
+        }
       } catch (error) {
-        if (!disposed && error instanceof ApiError && error.status === 404) {
-          setPublished((previous) => previous?.sessionId === id ? null : previous);
+        if (!disposed) {
+          if (error instanceof ApiError && error.status === 404) {
+            setPublished((previous) => previous?.sessionId === id ? null : previous);
+            setQrReadError(undefined);
+          } else {
+            setQrReadError(error instanceof ApiError && error.status === 403
+              ? error.detail
+              : 'No se pudo consultar el QR vigente. Comprueba la conexión.');
+          }
         }
       } finally {
         if (!disposed && !isInstructor) timer = window.setTimeout(() => void loadCode(id), 2500);
@@ -222,7 +235,14 @@ export function AttendanceQrScreen({
               </div>
             )}
             {isLearner && !ficha && <p role="status">Agrega el número de ficha en Mi perfil para ver tus clases.</p>}
-            {link && linkedClassError && <p role="alert" className="text-rose-800">{linkedClassError}</p>}
+            {link && linkedClassError && (
+              <div className="space-y-2">
+                <p role="alert" className="text-rose-800">{linkedClassError}</p>
+                <button type="button" onClick={() => setLinkedClassRetry((previous) => previous + 1)} className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-[#00324d]">
+                  Volver a consultar la clase
+                </button>
+              </div>
+            )}
             {link && isLearner && ficha && !session && !linkedClassError && <p role="status">Consultando la clase…</p>}
             {link && session?.status === SessionStatus.COMPLETED && <p role="status">Esta clase ya está cerrada.</p>}
             {!sessionId && (!isLearner || ficha) && (
@@ -259,12 +279,18 @@ export function AttendanceQrScreen({
                 <p className="text-sm font-medium text-slate-600">
                   Vence a las {formatsTime.format(expiresAt)} · Quedan {Math.ceil((expiresAt - now) / 1000)} s
                 </p>
+                {isInstructor && (
+                  <a href={qrUrl.href} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center text-sm font-semibold text-[#00324d] underline">
+                    Abrir enlace del QR
+                  </a>
+                )}
               </div>
             )}
             {isInstructor && qr && !activeQr && (
               <p role="status" className="text-sm text-amber-800">El QR venció. Genera uno nuevo para continuar.</p>
             )}
-            {sessionId && !activeQr && !link && !isInstructor && (
+            {qrReadError && <p role="status" className="text-sm text-rose-800">{qrReadError}</p>}
+            {sessionId && !activeQr && !link && !isInstructor && !qrReadError && (
               <p role="status" className="text-slate-700">Esperando un QR vigente del instructor.</p>
             )}
             {isLearner && token && !confirmed && (
