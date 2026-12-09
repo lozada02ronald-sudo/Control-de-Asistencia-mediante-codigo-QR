@@ -20,6 +20,6 @@ La aplicación publicada en AI Studio utiliza su propia revisión de Node.js. La
 
 ## Ejecución local
 
-Instala las dependencias con `npm ci --legacy-peer-deps` y `python -m pip install -r backend/requirements.txt`. Configura las variables de la API en el entorno y ejecuta `npm run dev`. El portal se abre en `http://localhost:3000/acceso` y el proxy de Vite usa el puerto 4180 de la API. Para usar una API existente define `VITE_API_TARGET` antes de iniciar Vite.
+Instala las dependencias con `npm ci --legacy-peer-deps` y `python -m pip install -r backend/requirements.txt`. Configura las variables de la API en el entorno (incluyendo `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` y `SMTP_PASSWORD` en `.env` si deseas envío real de códigos OTP por correo) y ejecuta `npm run dev`. El portal se abre en `http://localhost:3000/acceso` y el proxy de Vite usa el puerto `4180` de la API (escuchando en `0.0.0.0` para permitir escaneo desde celulares en la misma red Wi-Fi mediante `GET /api/network-info`). Para usar una API existente define `VITE_API_TARGET` antes de iniciar Vite.
 
 Para volver a usar la base existente de XAMPP, inicia MySQL y configura `backend/.env` con los valores de `backend/.env.xampp.example`. Conserva `ACADEQR_REQUIRE_MYSQL=true` si las cuentas están en MySQL. Así, si XAMPP deja de responder, el acceso indica que el servicio no está disponible. En `http://localhost:3000/api/health`, confirma que el estado de la base sea `conectado_mysql_xampp`.

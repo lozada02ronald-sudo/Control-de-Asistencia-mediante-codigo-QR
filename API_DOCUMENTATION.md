@@ -9,15 +9,19 @@ Los clientes envían `Authorization: Bearer <token>` en las rutas protegidas. El
 | Ruta | Acción |
 | --- | --- |
 | `GET /api/health` | Estado de la API y de las tablas del motor de datos. |
-| `POST /api/auth/register` | Registro público con nombre, correo, contraseña y ficha oficial en el portal. |
+| `GET /api/network-info` | Detecta la IP local Wi-Fi del servidor para generar enlaces QR accesibles desde celulares. |
+| `GET /api/auth/identify` | Identifica nombre y rol (`APRENDIZ`, `INSTRUCTOR`, `ADMIN`) de un correo registrado. |
+| `POST /api/auth/register` | Registro público de aprendices con nombre, correo, contraseña y ficha oficial en el portal. |
+| `POST /api/auth/register-admin` | Creación de cuenta exclusiva de Administrador desde el portal `/admin`. |
 | `POST /api/auth/login` | Inicio de sesión con correo y contraseña. Devuelve `access_token` y `usuario`. |
 | `GET /api/auth/me` | Perfil autenticado. |
 | `PUT /api/auth/me` | Actualización del perfil de aprendiz con confirmación de contraseña actual. |
 | `POST /api/admin/invitaciones` | Emisión de una invitación para un instructor. |
 | `POST /api/auth/activar-instructor` | Activación con el token de invitación y la contraseña elegida. |
-| `POST /api/auth/request-otp` | Solicitud de código de recuperación cuando SMTP está configurado. |
-| `POST /api/auth/reset-password` | Validación del código y cambio de contraseña. |
-| `GET /api/admin/resumen` | Resumen para Administración. |
+| `POST /api/auth/recover-account` | Búsqueda de usuario/correo olvidado por nombre, documento, ficha o correo parcial. |
+| `POST /api/auth/request-otp` | Envío de código OTP de 6 dígitos por SMTP (o temporal local si SMTP no está configurado). |
+| `POST /api/auth/reset-password` | Validación del código OTP y cambio de contraseña en la base de datos. |
+| `GET /api/admin/resumen` | Supervisión completa para Administración: métricas, instructores, usuarios, sesiones, asistencias y actividad. |
 
 ## Clases, QR y asistencia
 
