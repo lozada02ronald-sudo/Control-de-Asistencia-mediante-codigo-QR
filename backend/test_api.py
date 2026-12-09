@@ -10,6 +10,11 @@ from app import app
 client = TestClient(app)
 
 def run_tests():
+    with TestClient(app) as client:
+        _run_tests_with_client(client)
+
+
+def _run_tests_with_client(client):
     print("=" * 60)
     print("EJECUTANDO BATERÍA DE PRUEBAS AUTOMATIZADAS DE LA API REST")
     print("=" * 60)
