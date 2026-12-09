@@ -242,6 +242,8 @@ def run_functional_mvp_tests() -> None:
             assert [learner["aprendiz_id"] for learner in detail.json()["aprendices"]] == [aprendiz_id]
             assert detail.json()["asistencias"] == []
         assert client.get(f"/api/sesiones/{second_id}", headers=instructor_headers).status_code == 403
+        assert client.put(f"/api/sesiones/{second_id}", headers=instructor_headers, json={"activa": False}).status_code == 403
+        assert client.delete(f"/api/sesiones/{second_id}", headers=instructor_headers).status_code == 403
         for class_id, expected in ((second_id, 201), (unrelated_id, 403)):
             qr = client.post("/api/qr/rotate", headers=invited_headers, json={
                 "sesion_id": class_id, "segundos_validez": 60,
@@ -315,6 +317,10 @@ def run_functional_mvp_tests() -> None:
         assert att_list.json()["total"] == 1
         assert att_list.json()["asistencias"][0]["aprendiz_id"] == aprendiz_id
         att_id = att_list.json()["asistencias"][0]["id"]
+        assert client.get(f"/api/asistencias?sesion_id={sesion_id}", headers=invited_headers).json()["total"] == 0
+        assert client.put(f"/api/asistencias/{att_id}", headers=invited_headers, json={"estado": "AUSENTE"}).status_code == 403
+        assert client.delete(f"/api/asistencias/{att_id}", headers=invited_headers).status_code == 403
+        assert client.get(f"/api/asistencias/resumen/{sesion_id}", headers=invited_headers).status_code == 403
 
         # Instructor/Admin override manual a EXCUSA
         override = client.put(

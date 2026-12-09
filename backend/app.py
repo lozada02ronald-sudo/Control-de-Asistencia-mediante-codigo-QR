@@ -1189,6 +1189,14 @@ def require_session_access(session: dict, user: dict) -> None:
         raise HTTPException(status_code=403, detail="Esta clase pertenece a otro instructor.")
 
 
+def check_session_access(cursor, session_id: str, user: dict) -> None:
+    cursor.execute("SELECT codigo_cohorte, instructor_id FROM sesiones WHERE id = %s", (session_id,))
+    session = cursor.fetchone()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesión no encontrada.")
+    require_session_access(session, user)
+
+
 @app.get("/api/sesiones", tags=["Sesiones de Clase"], summary="Listar sesiones de clase")
 def list_sessions(
     activa: Optional[bool] = Query(None, description="Filtrar por sesiones activas"),
@@ -1344,6 +1352,7 @@ def update_session(sesion_id: str, req: SessionUpdateRequest, current_user: dict
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            check_session_access(cursor, sesion_id, current_user)
             fields, values = [], []
             if req.nombre is not None:
                 fields.append("nombre = %s")
@@ -1377,6 +1386,7 @@ def delete_session(sesion_id: str, current_user: dict = Depends(require_roles(["
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            check_session_access(cursor, sesion_id, current_user)
             cursor.execute("UPDATE sesiones SET activa = 0 WHERE id = %s", (sesion_id,))
             return {"mensaje": f"Sesión {sesion_id} finalizada y cerrada."}
     finally:
@@ -1435,11 +1445,7 @@ def get_active_qr(sesion_id: str, current_user: dict = Depends(get_current_user)
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT codigo_cohorte, instructor_id FROM sesiones WHERE id = %s", (sesion_id,))
-            session = cursor.fetchone()
-            if not session:
-                raise HTTPException(status_code=404, detail="Sesión no encontrada.")
-            require_session_access(session, current_user)
+            check_session_access(cursor, sesion_id, current_user)
             cursor.execute(
                 """
                 SELECT q.token, q.expira_en, q.creado_en
@@ -1544,6 +1550,9 @@ def list_attendances(
             # Si es aprendiz, solo ve sus propias asistencias
             if current_user["rol"] == "APRENDIZ":
                 query += " AND a.aprendiz_id = %s"
+                params.append(current_user["id"])
+            elif current_user["rol"] == "INSTRUCTOR":
+                query += " AND s.instructor_id = %s"
                 params.append(current_user["id"])
 
             query += " ORDER BY a.registrado_en DESC"
@@ -1675,11 +1684,20 @@ def register_attendance_direct(
     return {"ok": True, **result}
 
 
+def check_attendance_access(cursor, attendance_id: str, user: dict) -> None:
+    cursor.execute("SELECT sesion_id FROM asistencias WHERE id = %s", (attendance_id,))
+    attendance = cursor.fetchone()
+    if not attendance:
+        raise HTTPException(status_code=404, detail="Registro de asistencia no encontrado.")
+    check_session_access(cursor, attendance["sesion_id"], user)
+
+
 @app.put("/api/asistencias/{asistencia_id}", tags=["Asistencias"], summary="Modificar estado de asistencia (Instructor Override)")
 def update_attendance_status(asistencia_id: str, req: AttendanceUpdateRequest, current_user: dict = Depends(require_roles(["ADMIN", "INSTRUCTOR"]))):
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            check_attendance_access(cursor, asistencia_id, current_user)
             cursor.execute(
                 """
                 UPDATE asistencias 
@@ -1701,6 +1719,7 @@ def delete_attendance(asistencia_id: str, current_user: dict = Depends(require_r
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            check_attendance_access(cursor, asistencia_id, current_user)
             cursor.execute("DELETE FROM asistencias WHERE id = %s", (asistencia_id,))
             if cursor.rowcount == 0:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asistencia no encontrada.")
@@ -1710,10 +1729,11 @@ def delete_attendance(asistencia_id: str, current_user: dict = Depends(require_r
 
 
 @app.get("/api/asistencias/resumen/{sesion_id}", tags=["Asistencias"], summary="Obtener métricas y resumen de asistencia de una sesión")
-def get_session_attendance_summary(sesion_id: str, current_user: dict = Depends(get_current_user)):
+def get_session_attendance_summary(sesion_id: str, current_user: dict = Depends(require_roles(["ADMIN", "INSTRUCTOR"]))):
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            check_session_access(cursor, sesion_id, current_user)
             cursor.execute(
                 """
                 SELECT estado, COUNT(*) as cantidad 

@@ -72,33 +72,16 @@
         Descarga el archivo <code>docker-compose.yml</code> y el script SQL inicial de MySQL <code>init.sql</code> listos para levantar todo el entorno con <code>docker compose up -d --build</code>.
       </p>
       <div class="actions">
-        <a class="btn btn-primary" href="/docker-compose.yml" download="docker-compose.yml">
-          Descargar docker-compose.yml
+        <a class="btn btn-primary" href="https://github.com/lozada02ronald-sudo/Control-de-Asistencia-mediante-codigo-QR/blob/main/docker-compose.yml">
+          Consultar docker-compose.yml
         </a>
-        <a class="btn btn-secondary" href="/docker-mysql-init.sql" download="init.sql">
-          Descargar MySQL init.sql
+        <a class="btn btn-secondary" href="https://github.com/lozada02ronald-sudo/Control-de-Asistencia-mediante-codigo-QR/blob/main/docker/mysql/init.sql">
+          Consultar MySQL init.sql
         </a>
       </div>
     </div>
 
-    <div class="card">
-      <h2>Vista previa: docker-compose.yml</h2>
-      <pre id="compose-code">Cargando...</pre>
-    </div>
-
-    <div class="card">
-      <h2>Vista previa: docker/mysql/init.sql</h2>
-      <pre id="sql-code">Cargando...</pre>
-    </div>
+    <p><a href="https://github.com/lozada02ronald-sudo/Control-de-Asistencia-mediante-codigo-QR/blob/main/docs/05-despliegue-pruebas-y-sustentacion-30min.md">Guía de despliegue del MVP</a></p>
   </div>
-
-  <script>
-    fetch('/docker-compose.yml').then(r => r.text()).then(t => {
-      document.getElementById('compose-code').textContent = t;
-    });
-    fetch('/docker-mysql-init.sql').then(r => r.text()).then(t => {
-      document.getElementById('sql-code').textContent = t;
-    });
-  </script>
 </body>
 </html>
