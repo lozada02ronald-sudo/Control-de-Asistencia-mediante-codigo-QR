@@ -204,6 +204,12 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
   const [ficha, setFicha] = useState('');
   const [email, setEmail] = useState(rememberedEmail);
   const [password, setPassword] = useState('');
+  const [identifiedUser, setIdentifiedUser] = useState<{
+    found: boolean;
+    nombre?: string;
+    rol?: 'ADMIN' | 'INSTRUCTOR' | 'APRENDIZ';
+    activo?: boolean;
+  } | null>(null);
   const [selectedProgramId, setSelectedProgramId] = useState<string>(sessions[0]?.id ?? '');
   const [avatarPreview, setAvatarPreview] = useState<string | undefined>(undefined);
 
@@ -225,16 +231,69 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
     }
   }, [sessions, selectedProgramId]);
 
+  useEffect(() => {
+    if (mode !== 'login') {
+      setIdentifiedUser(null);
+      return;
+    }
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed.includes('@') || !trimmed.includes('.')) {
+      setIdentifiedUser(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/auth/identify?email=${encodeURIComponent(trimmed)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled) {
+            setIdentifiedUser(data);
+            return;
+          }
+        }
+      } catch {
+        // Fallback offline para entornos estáticos
+      }
+      if (cancelled) return;
+      const localMatch = loadAccounts().find((acc) => acc.email.toLowerCase() === trimmed);
+      if (localMatch) {
+        setIdentifiedUser({ found: true, nombre: localMatch.name, rol: localMatch.role, activo: true });
+        return;
+      }
+      const demoMap: Record<string, { nombre: string; rol: 'ADMIN' | 'INSTRUCTOR' | 'APRENDIZ' }> = {
+        'mateo.restrepo@sena.edu.co': { nombre: 'Ing. Mateo Restrepo', rol: 'INSTRUCTOR' },
+        'carolina.suarez@sena.edu.co': { nombre: 'Inst. Carolina Suárez', rol: 'INSTRUCTOR' },
+        'camila.mendoza@soy.sena.edu.co': { nombre: 'Camila Mendoza Ruiz', rol: 'APRENDIZ' },
+        'admin@acadeqr.edu.co': { nombre: 'Coordinador Académico General', rol: 'ADMIN' },
+      };
+      const demo = demoMap[trimmed];
+      setIdentifiedUser(demo ? { found: true, ...demo, activo: true } : { found: false });
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [email, mode]);
+
   // Recovery fields
   const [recoverEmail, setRecoverEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [serverOtpMode, setServerOtpMode] = useState(false);
+  const [recoverLoading, setRecoverLoading] = useState(false);
   const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
   const [otpExpiresAt, setOtpExpiresAt] = useState<number>(0);
   const [otpAttempts, setOtpAttempts] = useState<number>(0);
   const [otpInput, setOtpInput] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [lookupQuery, setLookupQuery] = useState('');
-  const [foundHint, setFoundHint] = useState<{ maskedEmail: string; role: string } | null>(null);
+  const [foundHint, setFoundHint] = useState<{
+    maskedEmail: string;
+    role: string;
+    name?: string;
+    exactEmail?: string | null;
+    matches?: Array<{ nombre: string; rol: string; masked_email: string; email?: string | null }>;
+  } | null>(null);
 
   // Countdown for brute-force lockout
   useEffect(() => {
@@ -301,7 +360,6 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       const accounts = loadAccounts();
 
       if (mode === 'register') {
-        if (isAdminPortal) return;
         if (fullName.trim().length < 3) {
           setError('Ingresa tu nombre completo (mínimo 3 caracteres).');
           return;
@@ -325,16 +383,39 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         }
 
         try {
-          const data = await apiClient.auth.register({
-            nombre: fullName.trim(),
-            documento: nationalId.trim() || undefined,
-            ficha: ficha.trim(),
-            email: normalizedEmail,
-            password,
-            rol: 'APRENDIZ',
-            programa: chosenSession?.title,
-            sede: chosenSession?.campus,
-          });
+          let data: { access_token?: string; usuario?: any };
+          if (isAdminPortal) {
+            const res = await fetch('/api/auth/register-admin', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                nombre: fullName.trim(),
+                documento: nationalId.trim() || undefined,
+                email: normalizedEmail,
+                password,
+                rol: 'ADMIN',
+                programa: 'Dirección de Formación',
+                sede: 'Sede Central',
+              }),
+            });
+            const body = await res.json().catch(() => null);
+            if (!res.ok) {
+              setError(body?.detail || 'No se pudo crear el usuario en el servidor.');
+              return;
+            }
+            data = body;
+          } else {
+            data = await apiClient.auth.register({
+              nombre: fullName.trim(),
+              documento: nationalId.trim() || undefined,
+              ficha: ficha.trim(),
+              email: normalizedEmail,
+              password,
+              rol: 'APRENDIZ',
+              programa: chosenSession?.title,
+              sede: chosenSession?.campus,
+            });
+          }
           if (!data.access_token || !data.usuario) {
             setError('No se recibió la respuesta del servidor de cuentas.');
             return;
@@ -358,6 +439,25 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             setError('Revisa el correo y los demás datos del formulario.');
           } else if (error instanceof ApiError && [400, 403, 409].includes(error.status)) {
             setError(error.detail);
+          } else if (!requireServerAccounts && !isAdminPortal) {
+            const passwordHash = await hashPasswordClient(password);
+            const localAccount: StoredAccount = {
+              id: `usr-${Date.now().toString().slice(-5)}`,
+              name: fullName.trim(),
+              email: normalizedEmail,
+              nationalId: nationalId.trim() || undefined,
+              ficha: ficha.trim() || undefined,
+              role: 'APRENDIZ',
+              programId: chosenSession?.id,
+              programName: chosenSession?.title,
+              campus: chosenSession?.campus,
+              passwordHash,
+            };
+            saveAccounts([...accounts, localAccount]);
+            saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
+            const { passwordHash: _, ...sessionUser } = localAccount;
+            setStoredJwtToken(null);
+            completeLogin(sessionUser);
           } else if (error instanceof ApiError && error.status === 500) {
             setError('El servidor no pudo guardar la cuenta. Intenta nuevamente.');
           } else {
@@ -405,6 +505,19 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
             setError('El servidor de cuentas no está disponible.');
             return;
           }
+          if (apiRes.status === 403) {
+            const errData = await apiRes.json().catch(() => null);
+            setError(errData?.detail || 'Tu usuario se encuentra inactivo.');
+            return;
+          }
+          if (identifiedUser && !identifiedUser.found) {
+            setError('No existe una cuenta registrada con ese correo. Usa "Crear cuenta" para registrarte.');
+            return;
+          }
+          if (identifiedUser?.found && identifiedUser.nombre && identifiedUser.rol) {
+            setError(`Contraseña incorrecta para ${identifiedUser.nombre} (${identifiedUser.rol}).`);
+            return;
+          }
           registerFailedAttempt();
           return;
         }
@@ -436,7 +549,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
     }
   };
 
-  const handleRequestOtp = (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
@@ -447,23 +560,98 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       return;
     }
 
-    if (!loadAccounts().some((account) => account.email === normalized)) {
-      setError('Para recuperar una cuenta del servidor, solicita ayuda a administración.');
+    setRecoverLoading(true);
+    try {
+      const res = await fetch('/api/auth/request-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalized }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        setServerOtpMode(true);
+        setGeneratedOtp(null);
+        setOtpExpiresAt(Date.now() + 10 * 60 * 1000);
+        setOtpAttempts(0);
+        setOtpSent(true);
+        setNotice(data.mensaje || `Código de verificación enviado a ${normalized}.`);
+        return;
+      }
+      if (res.status !== 404 || requireServerAccounts) {
+        setError(data?.detail || 'No se pudo enviar el código de verificación.');
+        return;
+      }
+    } catch {
+      if (requireServerAccounts) {
+        setError('No se pudo conectar con el servidor para enviar el código.');
+        return;
+      }
+    } finally {
+      setRecoverLoading(false);
+    }
+
+    if (requireServerAccounts || !loadAccounts().some((account) => account.email === normalized)) {
+      setError('No encontramos una cuenta asociada a ese correo.');
       return;
     }
 
     const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+    setServerOtpMode(false);
     setGeneratedOtp(code);
     setOtpExpiresAt(Date.now() + 5 * 60 * 1000);
     setOtpAttempts(0);
     setOtpSent(true);
-    setNotice('Código de recuperación de la cuenta local (válido por 5 min): ' + code);
+    setNotice('Código de recuperación local (válido por 5 min): ' + code);
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
+
+    const pwErr = validateStrongPassword(newPassword);
+    if (pwErr) {
+      setError(pwErr);
+      return;
+    }
+
+    const normalized = recoverEmail.trim().toLowerCase();
+
+    if (serverOtpMode) {
+      setRecoverLoading(true);
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: normalized,
+            code: otpInput.trim(),
+            new_password: newPassword,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          setError(data?.detail || 'No se pudo verificar el código OTP.');
+          return;
+        }
+
+        saveLockout(portalType, { attempts: 0, lockedUntil: 0 });
+        setOtpSent(false);
+        setServerOtpMode(false);
+        setGeneratedOtp(null);
+        setOtpInput('');
+        setNewPassword('');
+        setEmail(normalized);
+        setMode('login');
+        setNotice(data?.mensaje || 'Contraseña actualizada. Ya puedes iniciar sesión.');
+        return;
+      } catch {
+        setError('No se pudo conectar con el servidor para actualizar la contraseña.');
+        return;
+      } finally {
+        setRecoverLoading(false);
+      }
+    }
 
     if (!generatedOtp || Date.now() > otpExpiresAt) {
       setError('El código OTP expiró. Solicita uno nuevo.');
@@ -484,13 +672,6 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       return;
     }
 
-    const pwErr = validateStrongPassword(newPassword);
-    if (pwErr) {
-      setError(pwErr);
-      return;
-    }
-
-    const normalized = recoverEmail.trim().toLowerCase();
     const accounts = loadAccounts();
     const idx = accounts.findIndex((a) => a.email === normalized);
     if (idx < 0) {
@@ -514,7 +695,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
     setNotice('Contraseña actualizada con hash seguro. Ya puedes iniciar sesión.');
   };
 
-  const handleRecoverAccount = (e: React.FormEvent) => {
+  const handleRecoverAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setFoundHint(null);
@@ -525,11 +706,46 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       return;
     }
 
+    setRecoverLoading(true);
+    try {
+      const res = await fetch('/api/auth/recover-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: lookupQuery.trim(),
+          portal: isAdminPortal ? 'admin' : 'public',
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        setFoundHint({
+          maskedEmail: data.masked_email,
+          role: data.rol,
+          name: data.nombre,
+          exactEmail: data.email ?? null,
+          matches: Array.isArray(data.matches) ? data.matches : undefined,
+        });
+        return;
+      }
+      if (res.status !== 404 || requireServerAccounts) {
+        setError(data?.detail || 'No se encontró ninguna cuenta asociada a ese nombre o documento.');
+        return;
+      }
+    } catch {
+      if (requireServerAccounts) {
+        setError('No se pudo consultar la cuenta en el servidor.');
+        return;
+      }
+    } finally {
+      setRecoverLoading(false);
+    }
+
     const accounts = loadAccounts();
     const match = accounts.find(
       (a) =>
-        a.name.toLowerCase().includes(q) ||
-        (a.nationalId && a.nationalId.toLowerCase().includes(q))
+        (!isAdminPortal || a.role === 'ADMIN') &&
+        (a.name.toLowerCase().includes(q) ||
+          (a.nationalId && a.nationalId.toLowerCase().includes(q)))
     );
 
     if (!match) {
@@ -537,10 +753,43 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
       return;
     }
 
-    setFoundHint({ maskedEmail: maskEmail(match.email), role: match.role });
+    setFoundHint({ maskedEmail: maskEmail(match.email), role: match.role, name: match.name });
   };
 
-  const handleQuickDemo = (role: 'APRENDIZ' | 'INSTRUCTOR') => {
+  const handleQuickDemo = async (role: 'APRENDIZ' | 'INSTRUCTOR') => {
+    setError(null);
+    const demoEmail =
+      role === 'INSTRUCTOR' ? 'mateo.restrepo@sena.edu.co' : 'camila.mendoza@soy.sena.edu.co';
+    try {
+      const apiRes = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: demoEmail, password: '123456' }),
+      });
+      if (apiRes.ok) {
+        const apiData = await apiRes.json();
+        if (apiData.access_token && apiData.usuario) {
+          setStoredJwtToken(apiData.access_token);
+          const user = apiData.usuario;
+          const first = sessions[0];
+          onAuthenticated({
+            id: user.id,
+            name: user.nombre,
+            email: user.email,
+            nationalId: user.documento ?? undefined,
+            ficha: user.ficha ?? undefined,
+            role: user.rol,
+            programId: first?.id,
+            programName: user.programa ?? first?.title,
+            campus: user.sede ?? first?.campus,
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fallback offline si el servidor no responde
+    }
+
     setStoredJwtToken(null);
     if (role === 'INSTRUCTOR') {
       const first = sessions[0];
@@ -622,7 +871,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         </div>
 
         {/* Mode Switch */}
-        {!isAdminPortal && mode !== 'recover' && (
+        {mode !== 'recover' && (
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
             <button
               type="button"
@@ -650,7 +899,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Crear cuenta
+              {isAdminPortal ? 'Crear usuario' : 'Crear cuenta'}
             </button>
           </div>
         )}
@@ -658,9 +907,9 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         {lockSecondsLeft > 0 && (
           <div
             role="alert"
-            className="rounded-xl bg-amber-500/15 border border-amber-500/40 px-4 py-3 text-xs font-semibold text-amber-200 flex items-center gap-2"
+            className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-semibold text-amber-900 flex items-center gap-2"
           >
-            <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400" />
+            <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
             <span>Bloqueo temporal anti-fuerza bruta: {lockSecondsLeft}s restantes.</span>
           </div>
         )}
@@ -668,7 +917,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         {error && (
           <div
             role="alert"
-            className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs font-medium text-rose-200"
+            className="rounded-xl bg-rose-50 border border-rose-300 px-4 py-3 text-xs font-semibold text-rose-800"
           >
             {error}
           </div>
@@ -677,7 +926,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         {notice && (
           <div
             role="status"
-            className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-3 text-xs font-medium text-emerald-200"
+            className="rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs font-semibold text-emerald-900"
           >
             {notice}
           </div>
@@ -686,20 +935,20 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
         {/* Recovery Flow */}
         {mode === 'recover' ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => {
                   setRecoverTab('password');
                   setError(null);
                 }}
-                className={`h-10 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`h-10 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   recoverTab === 'password'
-                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? 'bg-[#2563EB] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Restablecer Clave
+                Restablecer Contraseña
               </button>
               <button
                 type="button"
@@ -707,13 +956,13 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   setRecoverTab('account');
                   setError(null);
                 }}
-                className={`h-10 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`h-10 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   recoverTab === 'account'
-                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? 'bg-[#2563EB] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Buscar Cuenta
+                Olvidé mi usuario
               </button>
             </div>
 
@@ -721,7 +970,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
               !otpSent ? (
                 <form onSubmit={handleRequestOtp} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label htmlFor="recover-email" className="block text-sm font-semibold text-slate-300">
+                    <label htmlFor="recover-email" className="block text-sm font-semibold text-[#142B49]">
                       Correo electrónico registrado
                     </label>
                     <div className="relative">
@@ -734,23 +983,24 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                         required
                         value={recoverEmail}
                         onChange={(e) => setRecoverEmail(e.target.value)}
-                        placeholder="aprendiz@soy.sena.edu.co"
+                        placeholder={isAdminPortal ? 'admin@acadeqr.edu.co' : 'aprendiz@soy.sena.edu.co'}
                         className="modern-input w-full pl-10 text-sm"
                       />
                     </div>
                   </div>
                   <button
                     type="submit"
-                    className="w-full h-11 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={recoverLoading}
+                    className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <KeyRound className="w-4 h-4" />
-                    <span>Enviar Código OTP (5 min)</span>
+                    <span>{recoverLoading ? 'Enviando código...' : 'Enviar Código al Correo'}</span>
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handleResetPassword} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label htmlFor="otp-code" className="block text-sm font-semibold text-slate-300">
+                    <label htmlFor="otp-code" className="block text-sm font-semibold text-[#142B49]">
                       Código OTP de 6 dígitos
                     </label>
                     <input
@@ -767,7 +1017,7 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="new-password" className="block text-sm font-semibold text-slate-300">
+                    <label htmlFor="new-password" className="block text-sm font-semibold text-[#142B49]">
                       Nueva contraseña (mín. 8 caracteres, Mayús, minús y número)
                     </label>
                     <input
@@ -783,17 +1033,18 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="w-full h-11 rounded-xl bg-brand-600 hover:bg-brand-700 text-slate-950 text-sm font-bold cursor-pointer"
+                    disabled={recoverLoading}
+                    className="w-full h-11 rounded-xl bg-[#006948] hover:bg-[#00553a] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
                   >
-                    Verificar OTP y Guardar Contraseña
+                    {recoverLoading ? 'Guardando...' : 'Verificar OTP y Guardar Contraseña'}
                   </button>
                 </form>
               )
             ) : (
               <form onSubmit={handleRecoverAccount} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="lookup-account" className="block text-sm font-semibold text-slate-300">
-                    Nombre completo o Número de Documento
+                  <label htmlFor="lookup-account" className="block text-sm font-semibold text-[#142B49]">
+                    Nombre completo, Documento o Correo parcial
                   </label>
                   <div className="relative">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -803,23 +1054,57 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                       required
                       value={lookupQuery}
                       onChange={(e) => setLookupQuery(e.target.value)}
-                      placeholder="Ej. Valeria Gómez o CC 1.098..."
+                      placeholder={isAdminPortal ? 'Ej. Coordinador o 19845221' : 'Ej. Estefanía o 1025889102'}
                       className="modern-input w-full pl-10 text-sm"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
-                  className="w-full h-11 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold cursor-pointer"
+                  disabled={recoverLoading}
+                  className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
                 >
-                  Localizar Mi Cuenta
+                  {recoverLoading ? 'Buscando cuenta...' : 'Buscar Mi Usuario'}
                 </button>
                 {foundHint && (
-                  <div className="rounded-xl bg-slate-900 border border-cyan-500/40 p-3.5 text-xs space-y-1">
-                    <div className="text-cyan-300 font-bold">Cuenta encontrada ({foundHint.role})</div>
-                    <div className="text-slate-300 font-mono-tabular">
-                      Correo registrado: <strong className="text-slate-100">{foundHint.maskedEmail}</strong>
-                    </div>
+                  <div className="rounded-xl bg-[#f4f6f9] border border-[#2563EB]/30 p-3.5 text-xs space-y-2">
+                    {(foundHint.matches ?? [{ nombre: foundHint.name || 'Cuenta encontrada', rol: foundHint.role, masked_email: foundHint.maskedEmail, email: foundHint.exactEmail }]).map((m, i) => (
+                      <div key={i} className="space-y-1 border-b last:border-b-0 border-slate-200 pb-2 last:pb-0">
+                        <div className="text-[#142B49] font-bold">
+                          {m.nombre} ({m.rol})
+                        </div>
+                        <div className="text-slate-700 font-mono-tabular">
+                          Usuario / correo: <strong className="text-[#142B49]">{m.email || m.masked_email}</strong>
+                        </div>
+                        {m.email && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmail(m.email!);
+                              setRecoverEmail(m.email!);
+                              setMode('login');
+                              setError(null);
+                              setNotice(`Usuario cargado: ${m.email}`);
+                            }}
+                            className="text-[#2563EB] hover:underline font-bold cursor-pointer mr-3"
+                          >
+                            Usar para iniciar sesión
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (foundHint.exactEmail) setRecoverEmail(foundHint.exactEmail);
+                        setRecoverTab('password');
+                        setOtpSent(false);
+                        setError(null);
+                      }}
+                      className="text-[#006948] hover:underline font-semibold cursor-pointer block"
+                    >
+                      ¿También olvidaste la contraseña? Restablecer por correo →
+                    </button>
                   </div>
                 )}
               </form>
@@ -893,6 +1178,28 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   </div>
                 </div>
               </>
+            )}
+
+            {isAdminPortal && mode === 'register' && (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-[#142B49]">
+                  Rol asignado: <span className="text-[#2563EB] font-bold">ADMINISTRADOR</span> (acceso exclusivo de administración)
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="admin-doc" className="block text-sm font-semibold text-slate-300">
+                    Documento (opcional)
+                  </label>
+                  <input
+                    id="admin-doc"
+                    name="nationalId"
+                    type="text"
+                    value={nationalId}
+                    onChange={(e) => setNationalId(e.target.value)}
+                    placeholder="CC 1.095.442"
+                    className="modern-input w-full text-sm"
+                  />
+                </div>
+              </div>
             )}
 
             {!isAdminPortal && mode === 'register' && (
@@ -974,10 +1281,41 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={isAdminPortal ? 'admin@sena.edu.co' : 'aprendiz@soy.sena.edu.co'}
+                  placeholder={isAdminPortal ? 'admin@sena.edu.co' : 'tu-correo@soy.sena.edu.co'}
                   className="modern-input w-full pl-10 text-sm"
                 />
               </div>
+              {mode === 'login' && identifiedUser && (
+                identifiedUser.found ? (
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
+                    <span>
+                      Usuario: <strong>{identifiedUser.nombre}</strong>
+                    </span>
+                    <span className="rounded-md bg-[#006948] px-2 py-0.5 text-[11px] font-bold text-white">
+                      {identifiedUser.rol === 'APRENDIZ'
+                        ? 'Aprendiz'
+                        : identifiedUser.rol === 'INSTRUCTOR'
+                        ? 'Instructor'
+                        : 'Administrador'}
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                    Este correo no está registrado todavía. Puedes crear tu cuenta en la pestaña{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('register');
+                        setError(null);
+                      }}
+                      className="font-bold text-[#2563EB] underline cursor-pointer"
+                    >
+                      {isAdminPortal ? 'Crear usuario' : 'Crear cuenta'}
+                    </button>
+                    .
+                  </p>
+                )
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -985,18 +1323,36 @@ export const AuthPortalScreen: React.FC<AuthPortalScreenProps> = ({
                 <label htmlFor="auth-password" className="block text-sm font-semibold text-slate-300">
                   Contraseña
                 </label>
-                {!requireServerAccounts && !isAdminPortal && mode === 'login' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('recover');
-                      setError(null);
-                      setNotice(null);
-                    }}
-                    className="text-xs font-semibold text-brand-700 hover:underline cursor-pointer"
-                  >
-                    ¿Olvidaste tu contraseña?
-                  </button>
+                {mode === 'login' && (
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoverTab('account');
+                        setMode('recover');
+                        setOtpSent(false);
+                        setFoundHint(null);
+                        setError(null);
+                        setNotice(null);
+                      }}
+                      className="text-xs font-semibold text-slate-600 hover:text-brand-700 hover:underline cursor-pointer"
+                    >
+                      ¿Olvidaste tu usuario?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoverTab('password');
+                        setMode('recover');
+                        setOtpSent(false);
+                        setError(null);
+                        setNotice(null);
+                      }}
+                      className="text-xs font-semibold text-brand-700 hover:underline cursor-pointer"
+                    >
+                      ¿Olvidaste tu contraseña?
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="relative">

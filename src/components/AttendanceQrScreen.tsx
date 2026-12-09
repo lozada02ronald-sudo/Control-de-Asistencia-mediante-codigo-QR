@@ -203,9 +203,9 @@ export function AttendanceQrScreen({
                     Para escanear desde otro dispositivo, introduce la dirección de red o HTTPS donde esté disponible AcadeQR.
                   </p>
                 )}
-                <button type="button" onClick={() => void publish()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#00324d] px-4 text-sm font-bold text-white hover:bg-[#124b69] disabled:opacity-60">
+                <button type="button" onClick={() => void publish()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#00324d] px-4 text-sm font-bold !text-white hover:bg-[#124b69] disabled:opacity-60 cursor-pointer">
                   <QrCode className="size-4" aria-hidden="true" />
-                  {busy ? 'Generando…' : activeQr ? 'Generar un QR nuevo' : 'Generar código QR'}
+                  <span>{busy ? 'Generando…' : activeQr ? 'Generar un QR nuevo' : 'Generar código QR'}</span>
                 </button>
               </div>
             )}

@@ -125,6 +125,13 @@ export interface AdminInstructor {
   invitacion_vence: string | null;
 }
 
+export interface AdminActivityEvent {
+  tipo: 'USUARIO' | 'SESION' | 'QR' | 'ASISTENCIA' | string;
+  titulo: string;
+  detalle: string;
+  fecha: string;
+}
+
 export interface AdminDashboard {
   metricas: {
     aprendices: number;
@@ -138,8 +145,14 @@ export interface AdminDashboard {
     aprendiz: string;
     sesion: string;
     estado: string;
+    metodo?: string | null;
+    distancia_metros?: number | null;
+    nota?: string | null;
     registrado_en: string;
   }[];
+  usuarios?: ApiUser[];
+  sesiones?: ApiSessionRow[];
+  actividad?: AdminActivityEvent[];
 }
 
 export interface ApiSessionRow {

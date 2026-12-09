@@ -14,12 +14,17 @@ Incluye:
 import base64
 import datetime
 import hashlib
+import hmac
 import io
 import os
 import secrets
+import smtplib
 import sqlite3
+import ssl
+import threading
 import uuid
 from contextlib import asynccontextmanager
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
@@ -42,15 +47,98 @@ from sqlite_fallback import get_sqlite_connection
 # ==========================================================
 # Configuración y Variables de Entorno
 # ==========================================================
+def _load_local_env() -> None:
+    root_dir = Path(__file__).resolve().parent.parent
+    for env_path in (root_dir / ".env", Path(__file__).resolve().parent / ".env"):
+        if not env_path.is_file():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = val
+        except OSError:
+            pass
+
+
+_load_local_env()
+
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "3306"))
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_NAME = os.getenv("DB_NAME", "acadeqr_db")
 
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "").strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip() or SMTP_USER
+
 JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_urlsafe(48)
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_HOURS = 24
+
+_OTP_STORE: Dict[str, Dict[str, Any]] = {}
+_OTP_LOCK = threading.Lock()
+OTP_TTL_SECONDS = 600
+OTP_MAX_ATTEMPTS = 5
+
+
+def _mask_email(email: str) -> str:
+    local, _, domain = email.partition("@")
+    visible = local[:2] if len(local) > 2 else local[:1]
+    return f"{visible}***@{domain}"
+
+
+def _send_otp_email(recipient: str, user_name: str, code: str) -> tuple[bool, Optional[str]]:
+    if not SMTP_USER or not SMTP_PASSWORD:
+        return False, "SMTP no configurado"
+
+    msg = EmailMessage()
+    msg["Subject"] = f"AcadeQR · Tu código de verificación es {code}"
+    msg["From"] = SMTP_FROM or SMTP_USER
+    msg["To"] = recipient
+    msg.set_content(
+        f"Hola {user_name},\n\n"
+        f"Tu código de verificación para restablecer la contraseña en AcadeQR es:\n\n"
+        f"    {code}\n\n"
+        f"Este código vence en 10 minutos. Si no solicitaste este cambio, ignora este mensaje.\n"
+    )
+    msg.add_alternative(
+        f"""
+        <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#00324D;margin:0 0 12px;">AcadeQR · Código de verificación</h2>
+          <p style="color:#334155;font-size:14px;">Hola <strong>{user_name}</strong>,</p>
+          <p style="color:#334155;font-size:14px;">Usa el siguiente código de 6 dígitos para restablecer tu contraseña:</p>
+          <div style="margin:20px 0;padding:16px;background:#f4f6f9;border-radius:10px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#00324D;">
+            {code}
+          </div>
+          <p style="color:#64748b;font-size:12px;">Válido por 10 minutos. Si no solicitaste este código, puedes ignorar este correo.</p>
+        </div>
+        """,
+        subtype="html",
+    )
+
+    try:
+        context = ssl.create_default_context()
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=context, timeout=12) as server:
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=12) as server:
+                server.starttls(context=context)
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.send_message(msg)
+        return True, None
+    except Exception as exc:
+        return False, str(exc)
 
 # ==========================================================
 # Inicialización de la Aplicación FastAPI con Swagger
@@ -312,6 +400,21 @@ class ForgotPasswordRequest(BaseModel):
     new_password: Optional[str] = Field(None, min_length=6, example="NuevaClave123")
 
 
+class RequestOtpRequest(BaseModel):
+    email: EmailStr = Field(..., example="admin@acadeqr.edu.co")
+
+
+class ResetPasswordOtpRequest(BaseModel):
+    email: EmailStr = Field(..., example="admin@acadeqr.edu.co")
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(..., min_length=8, max_length=72)
+
+
+class RecoverAccountRequest(BaseModel):
+    query: str = Field(..., min_length=3, max_length=120)
+    portal: Literal["public", "admin"] = "public"
+
+
 class AttendanceRegisterDirectRequest(BaseModel):
     session_id: str = Field(..., example="ses-2841")
     cohort_code: Optional[str] = Field(None, example="COH-2841")
@@ -375,6 +478,17 @@ def register_user(req: UserRegisterRequest):
     return create_user_account(req)
 
 
+@app.post("/api/auth/register-admin", tags=["Autenticación"], status_code=status.HTTP_201_CREATED, summary="Crear usuario Administrador desde el portal administrativo")
+def register_admin_portal_user(req: UserRegisterRequest):
+    """Permite crear cuentas exclusivas de Administrador desde el portal /admin."""
+    if req.rol != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="El registro en el portal administrativo es exclusivo para el rol ADMIN.",
+        )
+    return create_user_account(req)
+
+
 def insert_user_account(cursor, req: UserRegisterRequest) -> str:
     cursor.execute("SELECT id FROM usuarios WHERE email = %s", (req.email,))
     if cursor.fetchone():
@@ -419,18 +533,50 @@ def create_user_account(req: UserRegisterRequest):
         conn.close()
 
 
-@app.post("/api/auth/login", tags=["Autenticación"], summary="Iniciar sesión y obtener JWT")
-def login_user(req: UserLoginRequest):
-    """Verifica las credenciales en MySQL y retorna un token JWT Bearer válido por 24 horas."""
+@app.get("/api/auth/identify", tags=["Autenticación"], summary="Identificar nombre y rol de un correo registrado")
+def identify_account_by_email(email: str = Query(..., min_length=5, max_length=160)):
+    normalized = email.strip().lower()
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT id, nombre, documento, ficha, email, password_hash, rol, programa, sede, activo
-                FROM usuarios WHERE email = %s
+                SELECT nombre, rol, activo
+                FROM usuarios
+                WHERE LOWER(TRIM(REPLACE(REPLACE(email, '\r', ''), '\n', ''))) = %s
+                LIMIT 1
                 """,
-                (req.email,),
+                (normalized,),
+            )
+            user = cursor.fetchone()
+    finally:
+        conn.close()
+
+    if not user:
+        return {"found": False}
+    return {
+        "found": True,
+        "nombre": user["nombre"],
+        "rol": user["rol"],
+        "activo": bool(user["activo"]),
+    }
+
+
+@app.post("/api/auth/login", tags=["Autenticación"], summary="Iniciar sesión y obtener JWT")
+def login_user(req: UserLoginRequest):
+    """Verifica las credenciales en MySQL y retorna un token JWT Bearer válido por 24 horas."""
+    normalized_email = str(req.email).strip().lower()
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, nombre, documento, ficha, TRIM(REPLACE(REPLACE(email, '\r', ''), '\n', '')) AS email,
+                       password_hash, rol, programa, sede, activo
+                FROM usuarios
+                WHERE LOWER(TRIM(REPLACE(REPLACE(email, '\r', ''), '\n', ''))) = %s
+                """,
+                (normalized_email,),
             )
             user = cursor.fetchone()
 
@@ -464,6 +610,176 @@ def login_user(req: UserLoginRequest):
 def forgot_password(req: ForgotPasswordRequest):
     # El portal no tiene un canal de entrega de códigos verificados para cuentas del servidor.
     raise HTTPException(status_code=503, detail="Solicita la recuperación de tu cuenta a administración.")
+
+
+@app.post("/api/auth/request-otp", tags=["Autenticación"], summary="Enviar código OTP de verificación al correo")
+def request_password_otp(req: RequestOtpRequest):
+    email = str(req.email).strip().lower()
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, nombre, email, rol, activo FROM usuarios WHERE LOWER(TRIM(REPLACE(REPLACE(email, '\r', ''), '\n', ''))) = %s",
+                (email,),
+            )
+            user = cursor.fetchone()
+    finally:
+        conn.close()
+
+    if not user or not user["activo"]:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No encontramos una cuenta activa asociada a ese correo.",
+        )
+
+    code = f"{100000 + secrets.randbelow(900000)}"
+    code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    expires_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=OTP_TTL_SECONDS)
+
+    with _OTP_LOCK:
+        _OTP_STORE[email] = {
+            "hash": code_hash,
+            "expires_at": expires_at,
+            "attempts": 0,
+        }
+
+    sent, smtp_error = _send_otp_email(email, user["nombre"], code)
+    if sent:
+        return {
+            "enviado": True,
+            "canal": "smtp",
+            "smtp_configured": True,
+            "mensaje": f"Enviamos un código de verificación de 6 dígitos a {email}. Revisa tu bandeja o spam.",
+        }
+
+    return {
+        "enviado": False,
+        "canal": "local",
+        "smtp_configured": bool(SMTP_USER and SMTP_PASSWORD),
+        "demo_code": code,
+        "smtp_error": smtp_error if (SMTP_USER and SMTP_PASSWORD) else None,
+        "mensaje": (
+            f"No se pudo enviar por SMTP ({smtp_error}). Código temporal local (10 min): {code}"
+            if (SMTP_USER and SMTP_PASSWORD)
+            else f"Correo SMTP no configurado en .env todavía. Código temporal (10 min): {code}"
+        ),
+    }
+
+
+@app.post("/api/auth/reset-password", tags=["Autenticación"], summary="Verificar código OTP y restablecer contraseña")
+def reset_password_with_otp(req: ResetPasswordOtpRequest):
+    email = str(req.email).strip().lower()
+    if len(req.new_password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="La contraseña admite hasta 72 bytes.")
+    if (
+        not any(c.isupper() for c in req.new_password)
+        or not any(c.islower() for c in req.new_password)
+        or not any(c.isdigit() for c in req.new_password)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="La contraseña debe incluir mayúscula, minúscula y número.",
+        )
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    with _OTP_LOCK:
+        entry = _OTP_STORE.get(email)
+        if not entry or now > entry["expires_at"]:
+            _OTP_STORE.pop(email, None)
+            raise HTTPException(status_code=400, detail="El código de verificación expiró o no fue solicitado.")
+        if entry["attempts"] >= OTP_MAX_ATTEMPTS:
+            _OTP_STORE.pop(email, None)
+            raise HTTPException(status_code=429, detail="Demasiados intentos. Solicita un código nuevo.")
+        candidate_hash = hashlib.sha256(req.code.strip().encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(candidate_hash, entry["hash"]):
+            entry["attempts"] += 1
+            raise HTTPException(status_code=400, detail="El código de verificación es incorrecto.")
+        _OTP_STORE.pop(email, None)
+
+    new_hash = hash_password(req.new_password)
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "UPDATE usuarios SET password_hash = %s, actualizado_en = CURRENT_TIMESTAMP WHERE LOWER(TRIM(REPLACE(REPLACE(email, '\r', ''), '\n', ''))) = %s AND activo = 1",
+                (new_hash, email),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="No se encontró la cuenta activa.")
+    finally:
+        conn.close()
+
+    return {
+        "actualizado": True,
+        "mensaje": "Contraseña actualizada correctamente en la base de datos. Ya puedes iniciar sesión.",
+    }
+
+
+@app.post("/api/auth/recover-account", tags=["Autenticación"], summary="Recuperar usuario/correo institucional olvidado")
+def recover_account_hint(req: RecoverAccountRequest):
+    raw_query = req.query.strip()
+    digits_only = "".join(ch for ch in raw_query if ch.isdigit())
+    words = [w for w in raw_query.split() if len(w) >= 2]
+    if not words:
+        words = [raw_query]
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            conditions = ["activo = 1"]
+            params: List[Any] = []
+            if req.portal == "admin":
+                conditions.append("rol = 'ADMIN'")
+
+            if len(digits_only) >= 4 and len(digits_only) == len(raw_query.replace(".", "").replace("-", "").replace(" ", "")):
+                digits_term = f"%{digits_only}%"
+                conditions.append(
+                    "(REPLACE(REPLACE(COALESCE(documento, ''), '.', ''), ' ', '') LIKE %s OR COALESCE(ficha, '') LIKE %s)"
+                )
+                params.extend([digits_term, digits_term])
+            else:
+                for word in words:
+                    w_term = f"%{word}%"
+                    conditions.append(
+                        "(LOWER(nombre) LIKE LOWER(%s) OR LOWER(COALESCE(documento, '')) LIKE LOWER(%s) OR COALESCE(ficha, '') LIKE %s OR LOWER(email) LIKE LOWER(%s))"
+                    )
+                    params.extend([w_term, w_term, w_term, w_term])
+
+            sql = f"""
+                SELECT nombre, documento, ficha, TRIM(REPLACE(REPLACE(email, '\r', ''), '\n', '')) AS email, rol
+                FROM usuarios
+                WHERE {' AND '.join(conditions)}
+                ORDER BY creado_en DESC
+                LIMIT 5
+            """
+            cursor.execute(sql, tuple(params))
+            rows = cursor.fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail="No se encontró ninguna cuenta activa asociada a ese nombre o documento.",
+        )
+
+    matches = [
+        {
+            "nombre": r["nombre"],
+            "rol": r["rol"],
+            "masked_email": _mask_email(r["email"]),
+            "email": r["email"] if (digits_only and len(digits_only) >= 6 and "".join(ch for ch in (r.get("documento") or "") if ch.isdigit()) == digits_only) else None,
+        }
+        for r in rows
+    ]
+    primary = matches[0]
+    return {
+        "nombre": primary["nombre"],
+        "rol": primary["rol"],
+        "masked_email": primary["masked_email"],
+        "email": primary["email"],
+        "matches": matches,
+    }
 
 
 @app.get("/api/auth/me", tags=["Autenticación"], summary="Obtener perfil del usuario autenticado")
@@ -661,15 +977,90 @@ def get_admin_dashboard(current_user: dict = Depends(require_roles(["ADMIN"]))):
                     instructor["invitacion_vence"] = datetime.datetime.fromisoformat(str(expires)).astimezone().isoformat()
             cursor.execute(
                 """
-                SELECT a.id, u.nombre AS aprendiz, s.nombre AS sesion, a.estado, a.registrado_en
+                SELECT a.id, u.nombre AS aprendiz, s.nombre AS sesion, a.estado,
+                       a.metodo, a.distancia_metros, a.nota, a.registrado_en
                 FROM asistencias a
                 JOIN usuarios u ON u.id = a.aprendiz_id
                 JOIN sesiones s ON s.id = a.sesion_id
-                ORDER BY a.registrado_en DESC, a.id DESC LIMIT 8
+                ORDER BY a.registrado_en DESC, a.id DESC LIMIT 50
                 """
             )
             recent = cursor.fetchall()
-            return {"metricas": metrics, "instructores": instructors, "asistencias_recientes": recent}
+
+            cursor.execute(
+                """
+                SELECT id, nombre, documento, ficha, email, rol, programa, sede, activo, creado_en
+                FROM usuarios
+                ORDER BY creado_en DESC, nombre ASC
+                LIMIT 100
+                """
+            )
+            all_users = cursor.fetchall()
+
+            cursor.execute(
+                """
+                SELECT s.id, s.codigo_cohorte, s.nombre, u.nombre AS instructor_nombre,
+                       s.sede, s.aula, s.fecha, s.hora_inicio, s.hora_fin, s.activa, s.creado_en
+                FROM sesiones s
+                LEFT JOIN usuarios u ON u.id = s.instructor_id
+                ORDER BY s.fecha DESC, s.creado_en DESC
+                LIMIT 50
+                """
+            )
+            all_sessions = cursor.fetchall()
+
+            cursor.execute(
+                """
+                SELECT q.id, q.token, q.creado_en, s.nombre AS sesion_nombre, s.codigo_cohorte
+                FROM codigos_qr q
+                LEFT JOIN sesiones s ON s.id = q.sesion_id
+                ORDER BY q.creado_en DESC
+                LIMIT 20
+                """
+            )
+            recent_qrs = cursor.fetchall()
+
+            actividad: List[Dict[str, Any]] = []
+            for u in all_users[:20]:
+                actividad.append({
+                    "tipo": "USUARIO",
+                    "titulo": f"Usuario registrado: {u['nombre']} ({u['rol']})",
+                    "detalle": u["email"],
+                    "fecha": str(u["creado_en"]),
+                })
+            for s in all_sessions[:20]:
+                actividad.append({
+                    "tipo": "SESION",
+                    "titulo": f"Sesión {s['codigo_cohorte']}: {s['nombre']}",
+                    "detalle": f"{s['instructor_nombre'] or 'Instructor'} · {s['aula']} ({'Activa' if s['activa'] else 'Cerrada'})",
+                    "fecha": str(s["creado_en"]),
+                })
+            for q in recent_qrs:
+                actividad.append({
+                    "tipo": "QR",
+                    "titulo": f"QR rotado en {q['sesion_nombre'] or q['codigo_cohorte'] or 'sesión'}",
+                    "detalle": q["token"],
+                    "fecha": str(q["creado_en"]),
+                })
+            for a in recent[:25]:
+                dist_txt = f" · {a['distancia_metros']}m" if a.get("distancia_metros") is not None else ""
+                actividad.append({
+                    "tipo": "ASISTENCIA",
+                    "titulo": f"{a['aprendiz']} marcó {a['estado']}",
+                    "detalle": f"{a['sesion']} ({a.get('metodo') or 'QR'}{dist_txt})",
+                    "fecha": str(a["registrado_en"]),
+                })
+
+            actividad.sort(key=lambda item: item["fecha"], reverse=True)
+
+            return {
+                "metricas": metrics,
+                "instructores": instructors,
+                "asistencias_recientes": recent,
+                "usuarios": all_users,
+                "sesiones": all_sessions,
+                "actividad": actividad[:60],
+            }
     finally:
         conn.close()
 

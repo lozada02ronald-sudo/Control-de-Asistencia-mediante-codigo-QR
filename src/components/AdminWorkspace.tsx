@@ -31,6 +31,13 @@ export function AdminWorkspace() {
   const [copied, setCopied] = useState(false);
   const [statusId, setStatusId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState('');
+  const [newUserNombre, setNewUserNombre] = useState('');
+  const [newUserDoc, setNewUserDoc] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [userCreateMsg, setUserCreateMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [activityTab, setActivityTab] = useState<'actividad' | 'usuarios' | 'sesiones' | 'asistencias'>('actividad');
   const inviteInput = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
 
@@ -106,6 +113,37 @@ export function AdminWorkspace() {
       setStatusError(requestError(error, 'No se pudo cambiar el acceso.'));
     } finally {
       setStatusId(null);
+    }
+  }
+
+  async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (creatingUser) return;
+    setUserCreateMsg(null);
+    setCreatingUser(true);
+    try {
+      await apiClient.users.create({
+        nombre: newUserNombre.trim(),
+        documento: newUserDoc.trim() || undefined,
+        email: newUserEmail.trim().toLowerCase(),
+        password: newUserPassword,
+        rol: 'ADMIN',
+        programa: 'Dirección de Formación',
+        sede: 'Sede Central',
+      });
+      setUserCreateMsg({ type: 'ok', text: `Administrador ${newUserNombre.trim()} creado en MySQL.` });
+      setNewUserNombre('');
+      setNewUserDoc('');
+      setNewUserEmail('');
+      setNewUserPassword('');
+      void refresh();
+    } catch (error) {
+      setUserCreateMsg({
+        type: 'err',
+        text: requestError(error, 'No se pudo crear el usuario. Revisa los datos e intenta nuevamente.'),
+      });
+    } finally {
+      setCreatingUser(false);
     }
   }
 
@@ -213,31 +251,184 @@ export function AdminWorkspace() {
         </section>
       </div>
 
+      <section aria-labelledby="admin-create-user" className="rounded-2xl border border-[#e4dbca] bg-[#fffdfa] p-5 sm:p-6">
+        <h2 id="admin-create-user" className="flex items-center gap-2 text-xl font-bold text-[#201e18]">
+          <UserPlus className="size-5 text-[#006948]" aria-hidden="true" /> Crear usuario Administrador
+        </h2>
+        <p className="mt-1 text-sm text-[#625a4e]">Registra una nueva cuenta exclusiva de Administrador en la base de datos.</p>
+        <form onSubmit={handleCreateUser} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <input
+            type="text"
+            required
+            minLength={3}
+            value={newUserNombre}
+            onChange={(e) => setNewUserNombre(e.target.value)}
+            placeholder="Nombre del administrador"
+            className="modern-input text-sm"
+          />
+          <input
+            type="text"
+            value={newUserDoc}
+            onChange={(e) => setNewUserDoc(e.target.value)}
+            placeholder="Documento (opcional)"
+            className="modern-input text-sm"
+          />
+          <input
+            type="email"
+            required
+            value={newUserEmail}
+            onChange={(e) => setNewUserEmail(e.target.value)}
+            placeholder="admin@acadeqr.edu.co"
+            className="modern-input text-sm"
+          />
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={newUserPassword}
+            onChange={(e) => setNewUserPassword(e.target.value)}
+            placeholder="Contraseña (mín. 8)"
+            className="modern-input text-sm"
+          />
+          <button
+            type="submit"
+            disabled={creatingUser}
+            className="min-h-11 rounded-lg bg-[#006948] px-4 text-sm font-bold text-white hover:bg-[#00553a] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+          >
+            {creatingUser ? 'Creando…' : 'Crear Admin'}
+          </button>
+        </form>
+        {userCreateMsg && (
+          <p
+            role="status"
+            className={`mt-3 text-sm font-semibold ${userCreateMsg.type === 'ok' ? 'text-[#006948]' : 'text-[#9d2b18]'}`}
+          >
+            {userCreateMsg.text}
+          </p>
+        )}
+      </section>
+
       {dashboard && (
         <section aria-labelledby="admin-recent" className="overflow-hidden rounded-2xl border border-[#e4dbca] bg-[#fffdfa]">
-          <div className="border-b border-[#ede5d8] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ede5d8] p-5">
             <h2 id="admin-recent" className="flex items-center gap-2 text-xl font-bold text-[#201e18]">
-              <ArrowUpRight className="size-5 text-[#924027]" aria-hidden="true" /> Asistencias recientes
+              <ArrowUpRight className="size-5 text-[#924027]" aria-hidden="true" /> Supervisión total del sistema
             </h2>
-          </div>
-          {dashboard.asistencias_recientes.length === 0 ? <p className="p-5 text-sm text-[#625a4e]">Aún no hay registros de asistencia.</p> : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-[#625a4e]"><tr>
-                  {['Aprendiz', 'Sesión', 'Estado', 'Fecha'].map((label) => <th scope="col" key={label} className="px-5 py-3 font-semibold">{label}</th>)}
-                </tr></thead>
-                <tbody className="divide-y divide-[#ede5d8]">
-                  {dashboard.asistencias_recientes.map((record) => (
-                    <tr key={record.id}>
-                      <td className="px-5 py-3 font-semibold">{record.aprendiz}</td>
-                      <td className="px-5 py-3">{record.sesion}</td>
-                      <td className="px-5 py-3">{record.estado}</td>
-                      <td className="whitespace-nowrap px-5 py-3">{formatDate(record.registrado_en)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#e4dbca] bg-[#f7f3eb] p-1">
+              {([
+                ['actividad', `Actividad (${dashboard.actividad?.length ?? 0})`],
+                ['usuarios', `Usuarios (${dashboard.usuarios?.length ?? 0})`],
+                ['sesiones', `Sesiones (${dashboard.sesiones?.length ?? 0})`],
+                ['asistencias', `Asistencias (${dashboard.asistencias_recientes.length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActivityTab(key)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    activityTab === key ? 'bg-[#00324d] text-white' : 'text-[#625a4e] hover:text-[#201e18]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
+          </div>
+
+          {activityTab === 'actividad' && (
+            !dashboard.actividad || dashboard.actividad.length === 0 ? (
+              <p className="p-5 text-sm text-[#625a4e]">Aún no hay actividad registrada.</p>
+            ) : (
+              <div className="divide-y divide-[#ede5d8]">
+                {dashboard.actividad.map((ev, idx) => (
+                  <div key={`${ev.tipo}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-sm">
+                    <div className="min-w-0">
+                      <span className="mr-2 inline-block rounded bg-[#ede5d8] px-2 py-0.5 text-[11px] font-bold text-[#201e18]">
+                        {ev.tipo}
+                      </span>
+                      <span className="font-semibold text-[#201e18]">{ev.titulo}</span>
+                      <p className="mt-0.5 truncate text-xs text-[#625a4e]">{ev.detalle}</p>
+                    </div>
+                    <span className="whitespace-nowrap text-xs text-[#625a4e]">{formatDate(ev.fecha)}</span>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {activityTab === 'usuarios' && (
+            !dashboard.usuarios || dashboard.usuarios.length === 0 ? (
+              <p className="p-5 text-sm text-[#625a4e]">No hay usuarios registrados.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-[#625a4e]"><tr>
+                    {['Nombre', 'Rol', 'Correo', 'Documento / Ficha', 'Estado'].map((label) => <th scope="col" key={label} className="px-5 py-3 font-semibold">{label}</th>)}
+                  </tr></thead>
+                  <tbody className="divide-y divide-[#ede5d8]">
+                    {dashboard.usuarios.map((u) => (
+                      <tr key={u.id}>
+                        <td className="px-5 py-3 font-semibold">{u.nombre}</td>
+                        <td className="px-5 py-3"><span className="rounded bg-[#eef6ec] px-2 py-0.5 text-xs font-bold text-[#006948]">{u.rol}</span></td>
+                        <td className="px-5 py-3">{u.email}</td>
+                        <td className="px-5 py-3 text-xs text-[#625a4e]">{[u.documento, u.ficha ? `Ficha ${u.ficha}` : null].filter(Boolean).join(' · ') || '—'}</td>
+                        <td className="px-5 py-3">{u.activo ? 'Activo' : 'Inactivo'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+
+          {activityTab === 'sesiones' && (
+            !dashboard.sesiones || dashboard.sesiones.length === 0 ? (
+              <p className="p-5 text-sm text-[#625a4e]">No hay sesiones creadas.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-[#625a4e]"><tr>
+                    {['Cohorte', 'Sesión', 'Instructor', 'Sede / Aula', 'Estado'].map((label) => <th scope="col" key={label} className="px-5 py-3 font-semibold">{label}</th>)}
+                  </tr></thead>
+                  <tbody className="divide-y divide-[#ede5d8]">
+                    {dashboard.sesiones.map((s) => (
+                      <tr key={s.id}>
+                        <td className="px-5 py-3 font-mono text-xs font-bold">{s.codigo_cohorte}</td>
+                        <td className="px-5 py-3 font-semibold">{s.nombre}</td>
+                        <td className="px-5 py-3">{s.instructor_nombre || '—'}</td>
+                        <td className="px-5 py-3 text-xs text-[#625a4e]">{s.sede} · {s.aula}</td>
+                        <td className="px-5 py-3">{s.activa ? 'Activa' : 'Cerrada'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+
+          {activityTab === 'asistencias' && (
+            dashboard.asistencias_recientes.length === 0 ? <p className="p-5 text-sm text-[#625a4e]">Aún no hay registros de asistencia.</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-[#625a4e]"><tr>
+                    {['Aprendiz', 'Sesión', 'Estado', 'Método / Distancia', 'Fecha'].map((label) => <th scope="col" key={label} className="px-5 py-3 font-semibold">{label}</th>)}
+                  </tr></thead>
+                  <tbody className="divide-y divide-[#ede5d8]">
+                    {dashboard.asistencias_recientes.map((record) => (
+                      <tr key={record.id}>
+                        <td className="px-5 py-3 font-semibold">{record.aprendiz}</td>
+                        <td className="px-5 py-3">{record.sesion}</td>
+                        <td className="px-5 py-3">{record.estado}</td>
+                        <td className="px-5 py-3 text-xs text-[#625a4e]">
+                          {record.metodo || 'QR'}{record.distancia_metros != null ? ` · ${record.distancia_metros}m` : ''}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3">{formatDate(record.registrado_en)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
           )}
         </section>
       )}
